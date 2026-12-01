@@ -49,6 +49,8 @@ validates the input before checkout and builds and inspects that commit’s arch
 then stages missing bytes with npm provenance through GitHub Actions OIDC.
 It refuses an absent package name (first publication is the owner's decision),
 differing served bytes, a version tag, and deprecated or unpublished versions.
+A run that stages the archive succeeds with the upload job's `publication`
+output set to `staged` and skips read-back; a failed stage request fails it.
 Finish a held release by approving it on npmjs.com and dispatching the workflow
 again with the same `release_commit`. It stages only what is missing and skips identical
 served versions. OIDC cannot read pending stages; npm refuses a duplicate

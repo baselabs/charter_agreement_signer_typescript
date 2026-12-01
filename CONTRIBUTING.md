@@ -98,6 +98,10 @@ is needed. It refuses a package name the registry lacks: first publication
 is the owner's decision. It also refuses a version tag, differing served
 bytes, and deprecated or unpublished versions.
 
+A run that stages the archive succeeds with the upload job's `publication`
+output set to `staged`, a notice naming the staged sha512 integrity, and no
+read-back or release assets. A failed stage request fails the upload job.
+
 Finish a held release by dispatching `publish.yml` again with the same `release_commit`
 after owner approval on npmjs.com. The job stages only what is missing and
 skips identical served bytes. OIDC cannot list or view pending stages, so
