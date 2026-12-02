@@ -3,7 +3,6 @@ import { createHash, createPrivateKey, createPublicKey, sign as nodeSign, verify
 import { readFileSync } from "node:fs";
 import { Point } from "@noble/ed25519";
 import {
-  decodeCharterRevision,
   verifyChain,
   verifyDescriptor,
   verifyReceipt,
@@ -42,22 +41,14 @@ export type Case = {
   expected: Expected;
   expected_limited?: Expected;
 };
-type Context = Partial<ChainView> & { type: "set" | "chain" | "revision" | "predecessor"; text?: string };
+type Context = Partial<ChainView> & { type: "set" | "chain" | "predecessor" };
 type Table = { format_version: number; keys: Record<string, Key>; contexts: Record<string, Context>; cases: Case[] };
 
 export const fixtureBytes = readFileSync(new URL("../conformance/signer_cases.json", import.meta.url));
 export const sharedTable: Table = JSON.parse(fixtureBytes.toString("utf8"));
 
 export function replayExpectation(row: Case, limited = false): Expected {
-  const expected = limited ? row.expected_limited ?? row.expected : row.expected;
-  const context = typeof row.context === "string" ? sharedTable.contexts[row.context] : undefined;
-  // Replay the published table verbatim. The chain-only contract changes
-  // bare receipt rows that reach preparation after options and snapshot checks.
-  if (row.kind === "receipt" && context?.type === "revision" && expected.snapshot_called &&
-      expected.shape !== "invalid_key_handle") {
-    return { shape: "refused", code: "signing_refused", snapshot_called: true, custody_called: false };
-  }
-  return expected;
+  return limited ? row.expected_limited ?? row.expected : row.expected;
 }
 
 // Elixir outcome                        TypeScript outcome
@@ -158,10 +149,6 @@ export function caseContext(row: Case): unknown {
   if (typeof row.context !== "string") return row.context;
   const input = sharedTable.contexts[row.context];
   assert.ok(input, `missing context for ${row.id}`);
-  if (input.type === "revision") {
-    assert.ok(decodeCharterRevision(input.text).ok, row.id);
-    return input.text;
-  }
   if (input.type === "predecessor") {
     let previous: DescriptorPredecessor | null = null;
     assert.ok(input.descriptors?.length);

@@ -3,12 +3,12 @@
 This page explains the source and coverage of the shared signer corpus for
 contributors comparing the TypeScript and Elixir results.
 
-`signer_cases.json` matches the table in the published Elixir companion
-signer archive. The source commit and SHA-256 are recorded once in
-[`reference.json`](../reference.json). Qualification fetches that
-commit and compares the vendored bytes with both its Git blob and the
-Hex archive's `priv/conformance/signer_cases.json` entry. The digest covers
-whitespace and JSON values. These seeds are public test material.
+`signer_cases.json` matches the Elixir companion signer's canonical table.
+[`reference.json`](../reference.json) pins the source commit and SHA-256.
+TypeScript qualification compares the vendored bytes with the table at
+that commit. Elixir qualification compares its table with the pinned
+TypeScript signer source. The digest covers whitespace and JSON values.
+These seeds are public test material.
 
 Run `npm run test:cases` for all 137 Node rows. The runner executes
 every row in the table. The run count is asserted,
@@ -20,8 +20,8 @@ full result shape, snapshot count, and custody count. The operations are
 descriptor, acceptance, party replacement, termination, and receipt signing.
 A replacement returns a marked acceptance.
 
-The 16 Ed25519 successes compare the exact compact. The suite checks each
-success through public verification, including seven ML-DSA-65 successes.
+The 15 Ed25519 successes compare the exact compact. The suite checks each
+success through public verification, including eight ML-DSA-65 successes.
 The runner also inspects the chain receipt with CAP and reconstructs the
 exact compact from the three retained segments.
 
@@ -38,21 +38,19 @@ last descriptor's facts. TS chain contexts use the same four artifact
 arrays after public verification. Elixir retains a verified struct.
 Raw set contexts pass the four arrays directly.
 
-The replay still passes bare revision text to exercise the removed input
-form. A legacy receipt row that reaches preparation now expects
-`signing_refused` with zero signing calls. The published table stays intact.
-The primary signer suite exercises receipt validation with held chains and
-descriptor possession with real keys.
+Receipt rows use held chain contexts or literal malformed inputs. The
+two same-kid candidate rows expect `signing_refused` before custody because
+the revision named in their claims is absent from the held view.
 
 The browser bundle test uses `expected_limited` where present and the normal
-expectation otherwise. It runs all 137 rows, compares 16 exact Ed25519
-successes, and checks ten substrate errors with zero custody calls.
+expectation otherwise. It runs all 137 rows, compares 15 exact Ed25519
+successes, and checks 11 substrate errors with zero custody calls.
 Both `ml-successor-ok` and `ml-successor-wrong` use their `expected_limited`
 substrate errors with one snapshot and zero custody calls. It checks result
 shapes and callback counts and verifies each success in the bundle.
 The full table runs in each [qualified Node lane](../docs/reference/compatibility.md).
 A mismatch prints both the Elixir expectation and the TypeScript result and
-counts. Keep the source table byte for byte.
+counts.
 
 The [CAP companion-signer rule](https://github.com/baselabs/charter_agreement_protocol/blob/9cc6dfa4104b17d4017ae3b1a307e3ddf8460545/spec/core.md#441-pre-sign-check)
 defines the order of callbacks. The declared-key successor rows check

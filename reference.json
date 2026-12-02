@@ -1,16 +1,13 @@
 {
   "package": "charter_agreement_signer",
-  "version": "1.4.0",
-  "archive_sha256": "b47375b9e9ebdbe013c737373068ddd4020929687aa306e39bc700a2fe54fa34",
   "corpus_path": "priv/conformance",
-  "verification_semantics": 8,
   "verifier": {
     "version": "3.0.0",
     "commit": "b9f52e38fe93cba06fb1c6bf3dbc667565d91167",
     "integrity": "sha512-kYJXF10S/hxXvIfuDxUwe+y5e+MHCmboQIRDsGKXDhVe2E2KSgNyEhRWJD/YL1gUc6KGMo8JhLIttEEsZoyn8Q=="
   },
   "corpus_source": {
-    "commit": "cb984ca8fde7480ec19eab0e3fffe848823c0954",
-    "sha256": "ec07f7361c3177b26378462fb12602b6ec6d457e91b7a84ad4fdf4a250376e38"
+    "commit": "68d2de9d60b32fc811fd1b68f27b40e76cf9c791",
+    "sha256": "6f0486b14554e88e9fadbf4d191b30fc46fb6be07926ce21626f19d8e6f429df"
   }
 }

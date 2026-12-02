@@ -156,8 +156,8 @@ test("the browser bundle accounts for every shared row", () => {
   assert.deepEqual(missingLimitedRows, [], "ML-DSA browser rows need expected_limited");
   assert.equal(sharedTable.cases.length, 137);
   assert.equal(runRows, sharedTable.cases.length);
-  assert.equal(edSuccesses, 16);
-  assert.equal(substrateErrors, 10);
+  assert.equal(edSuccesses, 15);
+  assert.equal(substrateErrors, 11);
   process.stdout.write(`Shared browser table: ${runRows} run, ${missingLimitedRows.length} missing limited expectations, ${edSuccesses} exact Ed25519 successes, ${substrateErrors} substrate errors with 0 custody calls.\n`);
 });
 

@@ -15,9 +15,12 @@ before updating your dependencies and lockfile.
    policy by `request.purpose` and `request.alg`. An exhaustive purpose
    switch needs all six values in the [API reference](../reference/api.md#key-handles).
 3. Pass all four retained artifact arrays to `signReceipt`, including the
-   acceptances for the named revision. Handle `signing_refused` when the
-   revision is absent or still proposed. Use `decodeReceipt` on the verifier
-   when reading claims without the chain.
+   acceptances for the named revision. Handle `signing_refused` for a
+   matching proposal or when the revision is absent and accepted revisions
+   in the view recognize the claimed charter and both roles. If the revision
+   is absent and the view holds no accepted revision, handle `invalid_input`
+   with `receipt_claims_mismatch`. Use the verifier's `decodeReceipt` when
+   reading claims without the chain.
 4. For a revision-9 descriptor, pass claims without `possession_proofs` and
    set `opts.possessionHandles` to the handles keyed by active key ID. Keep
    passing the continuity handle as the second argument. Providers need to

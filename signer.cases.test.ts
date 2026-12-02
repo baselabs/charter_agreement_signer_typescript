@@ -152,7 +152,7 @@ for (const row of sharedTable.cases) {
 
 after(() => {
   assert.equal(runRows, expectedRunRows);
-  assert.equal(edSuccesses, 16);
-  assert.equal(mlSuccesses, 7);
+  assert.equal(edSuccesses, 15);
+  assert.equal(mlSuccesses, 8);
   process.stdout.write(`Shared table: ${runRows} run, ${Object.keys(unexpressibleRows).length} unexpressible, ${edSuccesses} exact Ed25519 successes, ${mlSuccesses} verified ML-DSA-65 successes.\n`);
 });

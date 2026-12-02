@@ -17,9 +17,10 @@ This changelog lists notable releases for developers using
 - Require verifier 3.0.0. The custody callback receives a `SigningRequest`
   with the purpose, artifact kind, revision, key ID, algorithm, and exact
   transcript.
-- Require a chain view for receipt signing. The signer refuses receipts
-  that name an absent or unaccepted revision. Governance at the issuer's
-  occurrence time remains a verification fact.
+- Require a held chain view containing the accepted named revision for
+  receipt signing. Governance at the issuer's occurrence time remains a
+  verification fact.
+- Update the shipped signer corpus for chain-based receipt signing.
 
 ## [1.1.0] - 2026-11-28
 

@@ -66,10 +66,14 @@ A `ChainView` contains four string arrays: `revisions`, `acceptances`,
 arrays. For acceptances and terminations, the verifier derives the claimed
 revision and the holder's descriptor history from the verified chain.
 
-A receipt checks the issuing party's descriptor keys in the held view. A
-bare revision, an absent revision, or a proposed revision returns
-`signing_refused`. The verifier reports governance at `occurred_at` as
-evidence.
+A receipt checks the issuing party's descriptor keys in the held view.
+Passing a bare revision or naming a matching proposal returns
+`signing_refused`. If the named revision is absent, the same refusal
+applies when accepted revisions in the view recognize the claimed charter
+and both roles. A view without an accepted revision cannot recognize
+those claims and returns `invalid_input` with `receipt_claims_mismatch`.
+
+The verifier reports governance at `occurred_at` as evidence.
 
 ## Options
 

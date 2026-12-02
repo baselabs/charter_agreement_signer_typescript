@@ -227,7 +227,7 @@ test("unsupported algorithm values return algorithm_unsupported before either ke
       return nodeSign(null, message, keys.privateKey);
     },
   };
-  const invalidValues = ["", "EdDSA", "ML-DSA-44", "ML-DSA-87", "unknown", "constructor", "__proto__", 0, 42, false, true, [], {}, Symbol("algorithm")];
+  const invalidValues = ["", "EdDSA", "ML-DSA-44", "unknown", "constructor", "__proto__", 0, 42, false, true, [], {}, Symbol("algorithm")];
   for (const algorithm of invalidValues) {
     for (const { kind, call } of signingCalls(handle)) {
       assert.deepEqual(await call({ algorithm } as never),

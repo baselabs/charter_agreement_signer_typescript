@@ -66,9 +66,8 @@ complete flow.
 
 The [shared signer table](conformance/README.md) documents the recorded
 Elixir outcomes and how the Node and browser suites compare with them.
-`check:reference` fetches the Elixir source commit pinned in `reference.json`,
-and compares the vendored table byte for byte with both the Git blob and the
-published Elixir archive.
+`check:reference` fetches the Elixir source commit pinned in `reference.json`
+and compares the vendored table byte for byte with that commit's Git blob.
 
 `check:verifier` rebuilds the verifier archive from the commit pinned in
 `reference.json` and requires the recorded integrity. It qualifies the
