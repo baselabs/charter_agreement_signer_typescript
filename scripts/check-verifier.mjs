@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,13 @@ assert.match(candidate.integrity, /^sha512-[A-Za-z0-9+/]+={0,2}$/);
 const scratch = mkdtempSync(join(tmpdir(), "signer-verifier-"));
 const baseEnv = { ...process.env, PATH: dirname(process.execPath) + delimiter + process.env.PATH };
 const run = (args, cwd, env = baseEnv) => execFileSync(args[0], args.slice(1), { cwd, env, stdio: "inherit" });
+
+function checkout(directory, source, commit) {
+  run(["git", "init", "--quiet", directory], scratch);
+  run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch", "--depth", "1", "--no-tags", source, commit], directory);
+  run(["git", "checkout", "--detach", "--quiet", commit], directory);
+}
+
 try {
   let archive;
   if (process.argv.length > 2) {
@@ -25,10 +32,7 @@ try {
     archive = resolve(process.argv[3]);
   } else {
     const verifier = join(scratch, "verifier");
-    run(["git", "init", "--quiet", verifier], scratch);
-    run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch", "--depth", "1", "https://github.com/baselabs/charter_agreement_protocol_typescript.git", candidate.commit], verifier);
-    run(["git", "checkout", "--detach", "--quiet", "FETCH_HEAD"], verifier);
-    assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: verifier, encoding: "utf8" }).trim(), candidate.commit);
+    checkout(verifier, "https://github.com/baselabs/charter_agreement_protocol_typescript.git", candidate.commit);
     assert.equal(JSON.parse(readFileSync(join(verifier, "package.json"), "utf8")).version, candidate.version);
     run(["npm", "ci"], verifier);
     run(["npm", "run", "check:package"], verifier);
@@ -37,9 +41,9 @@ try {
   assert.ok(isAbsolute(archive) && existsSync(archive));
   assert.equal(`sha512-${createHash("sha512").update(readFileSync(archive)).digest("base64")}`, candidate.integrity, "verifier bytes must equal the exact staged archive");
   const signer = join(scratch, "signer");
-  for (const path of ["package.json", "package-lock.json", "index.ts", "signer.ts", "signer.test.ts", "signer.browser.test.ts", "signer.cases.test.ts", "signer.cost.test.ts", "tsconfig.json", "tsconfig.build.json", "tsconfig.web.json", "test", "conformance", "docs", "web", "scripts", "reference.json", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "IPR.md", "LICENSE", "NOTICE"]) {
-    cpSync(join(root, path), join(signer, path), { recursive: true });
-  }
+  const signerCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  // The release tests read committed workflows and query the Git index.
+  checkout(signer, root, signerCommit);
   run(["npm", "ci"], signer);
   run(["npm", "install", "--no-save", "--package-lock=false", "--ignore-scripts", archive], signer);
   assert.equal(JSON.parse(readFileSync(join(signer, "node_modules/@charter-agreement-protocol/verifier/package.json"), "utf8")).version, candidate.version);
