@@ -6,6 +6,8 @@ This changelog lists notable releases for developers using
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-02
+
 ### Added
 
 - Sign revision-9 descriptors with a possession proof from every declared
@@ -249,7 +251,8 @@ This changelog lists notable releases for developers using
   wrong-key guard, and post-sign verification through
   `@charter-agreement-protocol/verifier`.
 
-[Unreleased]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v1.1.0...main
+[Unreleased]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v2.0.0...main
+[2.0.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.2.2...v0.3.0
