@@ -28,7 +28,17 @@ try {
     assert.ok(!/(^|\/)(\.env[^/]*|node_modules|scripts|test|web)(\/|$)/.test(path), path);
   }
   for (const path of ["dist/index.js", "dist/index.d.ts", "reference.json", "README.md", "SECURITY.md",
-    verifier ? "conformance/index.json" : "conformance/signer_cases.json"]) assert.ok(paths.includes(path), path);
+    ...(verifier ? ["conformance/index.json"] : [
+      "conformance/signer_cases.json",
+      "docs/tutorials/first-descriptor.md",
+      "docs/topics/signing-model.md",
+      "docs/topics/signer-scopes.md",
+      "docs/how-to/rotate-descriptor-keys.md",
+      "docs/how-to/inspect-receipt.md",
+      "docs/how-to/upgrading.md",
+      "docs/reference/api.md",
+      "docs/reference/compatibility.md",
+    ])]) assert.ok(paths.includes(path), path);
   for (const path of paths.filter((path) => path.startsWith("dist/"))) {
     assert.match(path, verifier ? /^dist\/(index|core|cli)\.(js|d\.ts)$/ : /^dist\/(index|signer)\.(js|d\.ts)$/);
   }

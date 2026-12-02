@@ -1,16 +1,15 @@
 # Contributing
 
-Contributions must preserve the signer's boundaries: the library depends
-only on the public verifier package, key identity comes from one atomic
-snapshot, errors contain no caller values, and test handles do not ship.
-Private keys stay behind the caller's callbacks.
+This guide covers qualification, documentation, and publication for
+contributors and release operators. Read the [signing model](docs/topics/signing-model.md)
+before changing how the signer handles keys, errors, or protocol checks.
 
 ## Toolchain
 
-Use Node 24, at least 24.8.0, and npm. `package-lock.json` pins the build
-tools and verifier version. CI runs on Linux with the exact Node pin in
-`.tool-versions` and the Node 24.8.0 compatibility floor, refusing a different
-installed version.
+Use npm with a Node version from the [compatibility page](docs/reference/compatibility.md).
+`package-lock.json` pins the build tools and verifier version. CI gets the
+exact versions for its Linux lanes from `.tool-versions` and refuses a
+different installed version.
 
 ## Before a pull request
 
@@ -22,98 +21,154 @@ npm run check
 npm run check:verifier
 ```
 
-The maintainers' release process runs covering checks on the build box where
-configured, never on a workstation. This public repository has no build-box
-checkout; its checks run on GitHub-hosted CI at landing through the maintainers' landing tool.
-The unit and type checks can use installed dependencies offline. Reference,
-package-consumer and verifier-candidate checks need network access to Hex, npm
-and GitHub.
-The suite builds a browser bundle with the workshop's shims and exercises
-real Ed25519 and ML-DSA-65 keys. The library build writes `dist/`; the site
-build writes `site-dist/`. Site typechecking and building run in a dedicated
-qualification job; `qualified` requires every source and site job to succeed.
+The maintainers' landing tool runs qualification on pinned GitHub-hosted
+runners under `kci/**`. Builds and tests for this public repository run
+there. Reference, package-consumer, and verifier-candidate checks use
+Hex, npm, and GitHub.
+
+`build` emits JavaScript and declarations into `dist/`, and `prepack`
+runs the library build. `build:site` writes the browser workshop to
+`site-dist/`. The dedicated site job typechecks and builds the workshop.
+The `qualified` check requires the source and site jobs to pass.
 
 ## Windows
 
-Developer platforms are macOS and Linux. Windows developers use WSL2,
-clone inside its filesystem and follow the Linux commands. CI runs on
-Linux only. Native ML-DSA tests require the supported Node crypto runtime.
+Developer platforms are macOS and Linux. Windows developers use WSL2
+and clone inside its filesystem. CI runs on Linux.
 
 ## Commits
 
-Use explicit paths when staging or committing. Keep tool directories and
-local process state out of commits. Work on a branch in small commits with
-plain messages and land the full commit through the maintainers' landing tool.
-Do not push the default branch or version tags directly. Do not use `git stash`.
+Stage explicit paths and keep local process state out of commits. Work on a
+branch in small commits with plain messages. The maintainers' landing tool
+qualifies each full commit before moving the default branch. Publish through
+the release procedure below. Avoid `git stash`.
 
-Contributions are licensed under Apache-2.0, as section 5 of the license describes, and
-every commit carries a Developer Certificate of Origin sign-off (`git commit -s`). See
-IPR.md.
+Contributions follow section 5 of the [Apache-2.0 license](LICENSE). Each
+commit carries a Developer Certificate of Origin sign-off (`git commit -s`).
+See [contribution terms](IPR.md).
 
 ## Tests and checks
 
-- For behavior changes, write the test, observe it fail for the intended
-  reason, then make it pass. Record the observed failure in the commit.
-- New checks must fail under a named temporary mutation. Restore the
-  original code and run the suite again before committing.
-- Use real keys and real signing callbacks. Do not use mocks, fake crypto
-  or handles that return invented signatures.
-- Search for tests of the old contract before changing behavior.
+- For a behavior change, write the test and observe it fail for the intended
+  reason before changing the code. Record the observed failure in the commit.
+- For a new check, observe it fail under a named temporary mutation. Restore
+  the original code and run the suite before committing.
+- Use real keys and real signing callbacks. Search for tests of the old
+  contract before changing behavior.
 
-The suite runs the [shared signer table](conformance/README.md)
-against the TypeScript verifier this checkout installs. It compares recorded
-Elixir outcomes and exact Ed25519 compacts with real seed keys, then checks
-every success through verification. It does not execute Elixir locally.
-`check:reference` verifies the rows against the published Elixir signer 1.0.0
-archive. `check:verifier` fetches verifier 1.0.0 at the immutable commit in
-`reference.json`, rebuilds its archive and requires the exact recorded staged
-integrity. It checks the same signer archive against that candidate as well
-as the frozen registry baseline. To use a downloaded copy of that same staged
-archive, use `npm run check:verifier -- --archive /absolute/path/package.tgz`.
-The archive must match the recorded staged integrity. No repository lock is replaced.
-Keep the source table byte for byte and report disagreements with both outcomes.
+The Node tests use real crypto for Ed25519 and ML-DSA-65 genesis and successor
+descriptors. They count signing calls to check pre-sign refusals and cover
+key mismatches, predecessor checks, malformed contexts, profiles, final
+compact limits, receipt claims, entry copies, and unknown algorithms.
+The browser tests build the workshop bundle with its shims and run its
+complete flow.
+
+The [shared signer table](conformance/README.md) documents the recorded
+Elixir outcomes and how the Node and browser suites compare with them.
+`check:reference` fetches the Elixir source commit pinned in `reference.json`,
+compares the table's Git blob byte for byte, and checks that the published
+Elixir archive's reference rows remain in the table.
+
+`check:verifier` rebuilds the verifier archive from the commit pinned in
+`reference.json` and requires the recorded integrity. It qualifies the
+same signer archive with that candidate and the registry baseline.
+
+To check a downloaded copy of the candidate, use
+`npm run check:verifier -- --archive /absolute/path/package.tgz`.
+The archive must match the recorded integrity. The script installs it in
+a temporary copy of the signer and leaves the repository lock intact.
 
 ## Protocol dependency changes
 
 Move the verifier requirement and lockfile together. Read its changelog,
-test against the published package and document changes to input rules
+test against the published package, and document changes to input rules
 or error codes. Keep signing fixtures canonical.
 
 ## Docs
 
-Update documentation with the behavior it describes. Keep error names,
-supported options, package metadata and the workshop's version badge in
-sync. Describe only checks that run and features that ship.
+Keep error names, options, package metadata, and the workshop version
+badge in sync with code. Put developer guides in `docs/` and
+release history in [CHANGELOG.md](CHANGELOG.md). The existing package
+check runs the [README example](README.md#sign-a-descriptor) against the
+installed archive.
 
 ## Releases
 
-The version commit stamps the changelog. After qualification and landing, send
-the release operator one message containing the repository, full commit, version, what goes out,
-and the green `qualified` run. The release operator obtains owner approval, dispatches
-`publish.yml` from the default branch with the full qualified SHA as `release_commit`. The
-workflow validates the input before checkout, builds that commit, and loads the
-registry script from the workflow revision. Publication uses the protected `publish`
-environment and npm OIDC trusted publishing; no maintainer-held registry token
-is needed. It refuses a package name the registry lacks: first publication
-is the owner's decision. It also refuses a version tag, differing served
-bytes, and deprecated or unpublished versions.
+1. Set matching versions in `package.json` and `package-lock.json`. Stamp
+   the changelog and update the workshop version badge. For a paired release,
+   publish and verify the verifier first.
+2. Land the full commit through qualification. Send the release operator
+   the repository, full commit, version, release contents, and green
+   `qualified` run.
+3. After owner approval, the release operator dispatches [publish.yml](https://github.com/baselabs/charter_agreement_signer_typescript/blob/main/.github/workflows/publish.yml)
+   from the default branch with the full qualified SHA as `release_commit`.
+   Before checkout, the first job checks the default-branch history, the
+   successful `qualified` check, and the absence of the version tag.
+4. Once npm serves the version, collect the verified `release-assets` artifact.
+   Compare the tarball with npm's bytes and tag the commit named by
+   `release.json` as `v<version>`. Create the GitHub release from those files.
 
-A run that stages the archive succeeds with the upload job's `publication`
-output set to `staged`, a notice naming the staged sha512 integrity, and no
-read-back or release assets. A failed stage request fails the upload job.
+The workflow builds the supplied commit, loads the registry script from
+the workflow revision, and inspects the package and workshop archives.
+It refuses a package name the registry lacks, a deprecated or unpublished
+version, or differing served bytes. First publication requires the owner's
+decision.
 
-Finish a held release by dispatching `publish.yml` again with the same `release_commit`
-after owner approval on npmjs.com. The job stages only what is missing and
-skips identical served bytes. OIDC cannot list or view pending stages, so
-npm refuses a repeated pending stage without replacement; approve it before
-redispatching.
+The protected upload job checks the archive checksum and stages missing
+bytes with `npm stage publish --provenance` through GitHub Actions OIDC.
+The owner approves the stage on npmjs.com with 2FA.
 
-The verified archive and checksum leave as one `release-assets` artifact.
-After registry read-back, the maintainers' release process tags the published
-commit as `v<version>`, compares the archive with npm, and creates the GitHub
-release from those files. No workflow creates a release or runs on a tag.
-Consumer verification uses the matching
-[GitHub release's assets](https://github.com/baselabs/charter_agreement_signer_typescript/releases)
-and npm provenance; follow [the README verification commands](README.md#releases).
-Static-site publication is a separate release-operator dispatch of `pages.yml` from the
-default branch.
+A successful stage sets the upload job's `publication` output to `staged`
+and reports its SHA-512 integrity. Read-back and asset export wait until
+the version is served. A failed stage request fails the upload job.
+
+After approval, dispatch the workflow again with the same `release_commit`.
+OIDC cannot read pending stages. A dispatch before approval can attempt a
+duplicate stage, which npm refuses without replacing the pending one.
+When the served bytes match, the upload job sets `publication` to `served`
+and read-back runs.
+
+Read-back downloads the npm tarball, compares its bytes with the inspected
+archive, and verifies the signed release commit. The `release-assets`
+artifact contains the npm tarball, the site archive with root `index.html`
+and `release.json`, and `SHA256SUMS`.
+
+The release operator dispatches [pages.yml](https://github.com/baselabs/charter_agreement_signer_typescript/blob/main/.github/workflows/pages.yml)
+separately from the default branch to build and deploy the workshop through
+the `github-pages` environment. Both workflows require manual dispatch.
+
+### Release source attestation
+
+npm provenance identifies the default-branch workflow revision. The release
+workflow also signs a predicate containing the qualified `release_commit`
+over the inspected tarball's digest. Read-back verifies that predicate
+against the tarball npm serves.
+
+To verify a release, download the npm tarball, site archive, and `SHA256SUMS`
+from the matching [GitHub release](https://github.com/baselabs/charter_agreement_signer_typescript/releases).
+Run `sha256sum --check SHA256SUMS` in their directory. Compare the tarball's
+SHA-512 with npm's `dist.integrity`. Replace `<version>` in the commands
+with the version you are verifying.
+
+```console
+npm view '@charter-agreement-protocol/signer@<version>' repository.url dist.integrity dist.attestations
+```
+
+Download the attestation bundle before verifying the release source against
+the tag. The GitHub attestation API cannot filter on custom predicate types.
+
+```sh
+published_commit=$(gh api "repos/baselabs/charter_agreement_signer_typescript/commits/v<version>" -q .sha)
+archive="charter-agreement-protocol-signer-<version>.tgz"
+digest=$(sha256sum < "$archive")
+gh attestation download "$archive" --repo baselabs/charter_agreement_signer_typescript &&
+gh attestation verify "$archive" \
+  --repo baselabs/charter_agreement_signer_typescript \
+  --bundle "sha256:${digest%% *}.jsonl" \
+  --signer-workflow baselabs/charter_agreement_signer_typescript/.github/workflows/publish.yml \
+  --source-ref refs/heads/main \
+  --predicate-type 'https://github.com/baselabs/charter_agreement_signer_typescript/blob/main/README.md#release-source-attestation' \
+  --format json |
+  jq -e --arg commit "$published_commit" \
+    'any(.[]; .verificationResult.statement.predicate.release_commit == $commit)'
+```

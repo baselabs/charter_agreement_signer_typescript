@@ -1,29 +1,21 @@
 # Changelog
 
-All notable public changes to `@charter-agreement-protocol/signer` are
-documented here.
+This changelog lists notable releases for developers using
+`@charter-agreement-protocol/signer`. The package follows
+[Semantic Versioning](docs/reference/compatibility.md#semantic-versioning).
 
 ## [Unreleased]
 
-## [1.1.0] — 2026-11-28
+## [1.1.0] - 2026-11-28
+
+### Changed
 
 - Require verifier 2.0.0 for revision-8 scope checks before custody. Document
   receipt inspection with the verifier and cover the round-trip in Node and
   the browser bundle.
 
-- Sign revision-8 quorum acceptances and termination notices, and sign the
-  departing party's assignment acceptance with `signPartyReplacement`.
-
-- Keep verifier error order when retaining signing contexts, reject invalid
-  algorithm counts before reading entries, and copy signatures without
-  invoking caller conversion methods.
-
 - Document revision-8 committed descriptor rotation through the existing
   signing operation.
-
-- Validate a caller-declared public key identity before accessing the
-  handle. The shared 137-row table checks the refusal, snapshot mismatch,
-  and successful successor in Node and the browser bundle.
 
 - Read CI runtime defaults and compatibility lanes only through the shared
   toolchain reader, with exact installed-version checks.
@@ -35,63 +27,40 @@ documented here.
   required site job. The maintainers' release process dispatches protected npm
   and Pages publication from the default branch after qualification.
 
-## [1.0.0] — 2026-11-09
+### Added
 
-- Stabilizes the public API under Semantic Versioning; wire revisions 1–3 and
-  the certified corpus stay unchanged.
+- Sign revision-8 quorum acceptances and termination notices, and sign the
+  departing party's assignment acceptance with `signPartyReplacement`.
+- Validate a caller-declared public key identity before accessing the
+  handle. The shared 137-row table checks the refusal, snapshot mismatch,
+  and successful successor in Node and the browser bundle.
+
+### Fixed
+
+- Keep verifier error order when retaining signing contexts, reject invalid
+  algorithm counts before reading entries, and copy signatures without
+  invoking caller conversion methods.
+
+## [1.0.0] - 2026-11-09
+
+### Changed
+
+- Stabilizes the public API under Semantic Versioning. Wire revisions 1
+  through 3 and the certified corpus stay unchanged.
 - Ships the unchanged 121-row signer corpus in `conformance/`, moved from
   the test fixtures, and its Elixir reference identity in `reference.json`.
 - Pins and checks the published Elixir 1.0 conformance reference. The release
   gate verifies packed contents, reproducible bytes, installed README examples
   and generated declarations.
+- Supports verifier `^0.7.0 || ^1.0.0`, with both lines qualified at release.
+  The signer 0.3.x support window closed with the 1.0.0 release. Its
+  verifier 0.7 compatibility did not extend verifier 0.7 security support.
 - Refreshes documentation, security support, Node requirements and workshop
   version labels. Updates development tools and runs resource-cost checks in CI.
 - Stages verified archives with provenance through the existing npm trusted
   publisher. Owner approval with 2FA is required to make them public.
 
-## [0.3.0] — October 14, 2026
-
-### Breaking
-
-- `signAcceptance` and `signTermination` now take `(claims, keyHandle, chain,
-  opts)`. The verifier derives context from that chain; `revisionText` and
-  `descriptorCompacts` are removed from the signer input. Migration:
-
-  ```ts
-  // Before
-  await signAcceptance(claims, keyHandle, { revisionText, descriptorCompacts, chain }, opts);
-  // Now
-  await signAcceptance(claims, keyHandle, chain, opts);
-  await signTermination(terminationClaims, keyHandle, chain, opts);
-  ```
-
-- The holder's own descriptor key is checked before signing. A wrong kid,
-  public key, or key algorithm returns
-  `{ ok: false, error: "refused", code: "signing_key_mismatch" }`.
-  `signing_key_invalid` maps to `invalid_key_handle`. For otherwise valid
-  descriptor claims, an absent or null successor predecessor, a valid predecessor
-  supplied to a genesis, broken signed lineage, or digest aliases that disagree
-  with the reverified lineage return `invalid_input`/`descriptor_chain_invalid`.
-  A non-object predecessor, both digest aliases absent, or missing, null, empty,
-  or non-string lineage return `invalid_input`/`invalid_type`. Throwing reads also
-  return `invalid_type`. History excluded by a profile or requiring unavailable
-  crypto preserves the profile or substrate code.
-- Context, claims/context mismatches, profile exclusions, and compact size
-  limits reject before the signing callback. Missing or malformed context
-  types return `invalid_input`/`invalid_type`; malformed sets preserve the
-  verifier's code, including `compact_invalid`. `verification_failed` now
-  means only that `finishSigning` rejected what preparation approved.
-- Unavailable crypto returns the top-level
-  `{ ok: false, error: "algorithm_unsupported_on_substrate" }` before signing,
-  including an ML-DSA-65 request on the browser bundle.
-- Rename `invalid_handle` to `invalid_key_handle`. Update error comparisons
-  and exhaustive switches; the result shape is unchanged. Add the new substrate
-  error and refusal code to exhaustive handling.
-- Options must be absent or a plain object containing only `algorithm`,
-  `limits`, `profile`, and (for `signDescriptor`) `predecessor`. Unknown keys,
-  non-plain objects, and unreadable getters return `invalid_input`/`invalid_type`.
-  Malformed limits and profiles preserve `invalid_limits` and `invalid_profile`.
-  Previously, a misspelled option key silently fell back to Ed25519.
+## [0.3.0] - 2026-10-14
 
 ### Added
 
@@ -116,6 +85,41 @@ documented here.
   shared requests or contexts needing ML-DSA-65 refuse before browser custody.
 
 ### Changed
+
+#### Breaking changes
+
+- `signAcceptance` and `signTermination` take a raw chain view as their third
+  argument. The verifier derives context from that chain. See [upgrading the
+  chain view](docs/how-to/upgrading.md#pass-a-raw-chain-view).
+
+- The holder's own descriptor key is checked before signing. A wrong kid,
+  public key, or key algorithm returns
+  `{ ok: false, error: "refused", code: "signing_key_mismatch" }`.
+  `signing_key_invalid` maps to `invalid_key_handle`. For otherwise valid
+  descriptor claims, an absent or null successor predecessor, a valid predecessor
+  supplied to a genesis, broken signed lineage, or digest aliases that disagree
+  with the reverified lineage return `invalid_input`/`descriptor_chain_invalid`.
+  A non-object predecessor, both digest aliases absent, or missing, null, empty,
+  or non-string lineage return `invalid_input`/`invalid_type`. Throwing reads also
+  return `invalid_type`. History excluded by a profile or requiring unavailable
+  crypto preserves the profile or substrate code.
+- Context, claims/context mismatches, profile exclusions, and compact size
+  limits reject before the signing callback. Missing or malformed context
+  types return `invalid_input`/`invalid_type`; malformed sets preserve the
+  verifier's code, including `compact_invalid`. `verification_failed` now
+  means only that `finishSigning` rejected what preparation approved.
+- Unavailable crypto returns the top-level
+  `{ ok: false, error: "algorithm_unsupported_on_substrate" }` before signing,
+  including an ML-DSA-65 request on the browser bundle.
+- Rename `invalid_handle` to `invalid_key_handle` with the same result shape.
+  See [upgrading error handling](docs/how-to/upgrading.md#update-options-and-error-handling).
+- Options must be absent or a plain object containing only `algorithm`,
+  `limits`, `profile`, and (for `signDescriptor`) `predecessor`. Unknown keys,
+  non-plain objects, and unreadable getters return `invalid_input`/`invalid_type`.
+  Malformed limits and profiles preserve `invalid_limits` and `invalid_profile`.
+  Previously, a misspelled option key silently fell back to Ed25519.
+
+#### Other changes
 
 - Delegate preparation and completion to verifier 0.7.0's `prepareSigning`
   and `finishSigning`; remove the signer's context derivation,
@@ -159,28 +163,13 @@ documented here.
   CI typechecks and builds the workshop on Linux with Node 24.8.0 and Node 24.
 - SECURITY.md uses GitHub private vulnerability reporting. Evidence descriptions
   name the checks that run; this signer has no telemetry.
-- See the [profile scope](README.md#profile-scope) for the shared ruling.
+- See the [profile scope](docs/reference/api.md#profile-scope) for the shared ruling.
 
-### Migration from CAP 0.4 to 0.5
+- CAP 0.5 required distinct party histories and explicit chain arrays.
+- Verifier 0.6 changed claims validation and retained predecessor inputs.
+  See [upgrading claims and predecessor inputs](docs/how-to/upgrading.md#update-claims-and-predecessor-inputs).
 
-- Revisions must name two distinct parties from different descriptor histories.
-  Replace fixtures that use one descriptor for both roles with two real parties.
-  Chain views supply explicit `revisions`, `acceptances`, `descriptors`, and
-  `terminations` arrays, including empty lists.
-
-### Migration from verifier 0.5 to 0.6
-
-- Producer build failures surface as `invalid_input`/`signing_input_invalid`.
-  Termination claims omit `extensions` and other extra members.
-- Digests are canonical base64url SHA-256 values and revision JSON is canonical.
-  Descriptor keys use canonical encodings with the selected algorithm's byte
-  length. Mixed party histories and unknown claims reject.
-- Direct verifier callers pass retained signed `lineage` in predecessor facts
-  to `verifyDescriptor`; `{ digest, claims }` alone is insufficient. Genesis
-  calls omit the predecessor. This signer exposes that predecessor in options.
-- Profiles and limits can reject context as well as the new artifact.
-
-## [0.2.2] — October 6, 2026
+## [0.2.2] - 2026-10-06
 
 ### Changed
 
@@ -196,22 +185,23 @@ documented here.
   all four emitted JavaScript and declaration files are byte-identical.
   `npm outdated --json` returns `{}`.
 
-## [0.2.1] — 2026-09-24
-
-Dependency-line release: this package now tracks the published verify
-line - `@charter-agreement-protocol/verifier` `^0.5.0` (resolved 0.5.0).
-No API change: verifier 0.5.0 added consumer-side surface only (the
-capability probe, the signature registry identity, the descriptor
-timestamp floor, the 104-case corpus); the producer surface this package
-delegates to is unchanged. Typecheck strict, 18/18 tests against the
-resolved 0.5.0. Corrected in 0.3.0: 0.2.2 did not add signer capability metadata,
-profile options, or telemetry.
-
-## [0.2.0] — 2026-09-17
+## [0.2.1] - 2026-09-24
 
 ### Changed
 
-- **The R1–R3 honest-signer refusals now run pre-sign** (previously
+- Require `@charter-agreement-protocol/verifier` `^0.5.0` (resolved 0.5.0).
+  Verifier 0.5.0 adds a capability probe, signature registry identity,
+  descriptor timestamp floor, and 104-case corpus for consumers. Its
+  producer surface and the signer API stay unchanged. Strict typechecking
+  and all 18 tests pass against verifier 0.5.0.
+- Corrected in 0.3.0: 0.2.2 did not add signer capability metadata,
+  profile options, or telemetry.
+
+## [0.2.0] - 2026-09-17
+
+### Changed
+
+- **The R1 through R3 honest-signer refusals now run pre-sign** (previously
   deferred to post-sign verification with mislabeled errors; the `refused`
   error was unreachable): `signAcceptance` / `signTermination` run the
   verifier package's refusal checks after framing, before the key signs.
@@ -221,16 +211,34 @@ profile options, or telemetry.
   takes a context, never none).
 - Post-sign verification failures return the bare `verification_failed`
   (the reference vocabulary); malformed claims are rejected pre-sign as
-  `invalid_input` through the producer claims gate — no claim-shape defect
+  `invalid_input` through the producer claims gate. No claim-shape defect
   burns a key operation.
 - **All protocol logic is delegated to the verifier package's producer
   surface (`^0.4.0`)**: framing, the claims gate, the refusal guards, and
   assembly; this package keeps custody only (atomic snapshot, sign
   callback, wrong-key guard, post-sign verification, closed errors).
 
-## [0.1.x] — 2026-09-14
+## [0.1.1] - 2026-09-14
 
-- Initial public releases: one signing function per artifact kind, the
+### Changed
+
+- Advance the package and lockfile versions to 0.1.1.
+
+## [0.1.0] - 2026-09-14
+
+### Added
+
+- Add one signing function per artifact kind, the
   key-handle contract with the atomic `keyIdentity` snapshot, the
   wrong-key guard, and post-sign verification through
   `@charter-agreement-protocol/verifier`.
+
+[Unreleased]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v1.1.0...main
+[1.1.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.3.0...v1.0.0
+[0.3.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/baselabs/charter_agreement_signer_typescript/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/baselabs/charter_agreement_signer_typescript/tree/v0.1.0

@@ -1,6 +1,9 @@
 # Shared signer cases
 
-`signer_cases.json` is copied byte for byte from the CAS Elixir signer. The
+This page explains the source and coverage of the shared signer corpus for
+contributors comparing the TypeScript and Elixir results.
+
+`signer_cases.json` is copied byte for byte from the Elixir companion signer. The
 source commit and SHA-256 are recorded once in
 [`reference.json`](../reference.json). Qualification fetches that
 commit directly and compares the vendored table with its exact Git blob.
@@ -12,11 +15,13 @@ every row in the table. The run count is asserted,
 so new omissions cannot pass silently.
 
 The outcome mapping preserves nested error codes and maps top-level error
-atoms to the TypeScript error member without a code. Every row checks the full result shape, snapshot
-count, and custody count. The operations are descriptor, acceptance, party
-replacement, termination, and receipt signing. A replacement returns a marked
-acceptance. Ed25519 successes compare the exact compact. Every success is
-checked through public verification, including ML-DSA-65 successes.
+atoms to the TypeScript error member without a code. Every row checks the
+full result shape, snapshot count, and custody count. The operations are
+descriptor, acceptance, party replacement, termination, and receipt signing.
+A replacement returns a marked acceptance.
+
+The 17 Ed25519 successes compare the exact compact. The suite checks each
+success through public verification, including eight ML-DSA-65 successes.
 The runner also inspects the chain receipt with CAP and reconstructs the
 exact compact from the three retained segments.
 
@@ -39,9 +44,9 @@ Ed25519 successes, and checks eleven substrate errors with zero custody calls.
 Both `ml-successor-ok` and `ml-successor-wrong` use their `expected_limited`
 substrate errors with one snapshot and zero custody calls. It checks result
 shapes and callback counts and verifies each success in the bundle.
-The full table runs in Node 24.8.0 and the current Node 24 line. A mismatch
-prints both the Elixir expectation and TS result and counts. The source table
-is never adjusted to make a mismatch pass.
+The full table runs in each [qualified Node lane](../docs/reference/compatibility.md).
+A mismatch prints both the Elixir expectation and the TypeScript result and
+counts. Keep the source table byte for byte.
 
 The [CAP companion-signer rule](https://github.com/baselabs/charter_agreement_protocol/blob/9cc6dfa4104b17d4017ae3b1a307e3ddf8460545/spec/core.md#441-pre-sign-check)
 defines the order of callbacks. The declared-key successor rows check
