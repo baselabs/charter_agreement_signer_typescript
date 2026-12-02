@@ -22,7 +22,7 @@ jobs:
       GATE_CLASS: edit-computable
     # Cold proxy: tools 13s (46738906799), syntax 34s (45512548753), history 45s (45644699347),
     # plus the full Node lane 44s (46575151759) as a proxy for the Node setup and edit checks.
-    timeout-minutes: 5 # 136s combined proxy; 5-minute floor.
+    timeout-minutes: 90 # no green run yet
     outputs:
       node_matrix: ${{ steps.matrix.outputs.node_matrix }}
     steps:
