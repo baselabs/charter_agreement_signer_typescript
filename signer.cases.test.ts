@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, test } from "node:test";
 import { inspectReceipt, prepareSigning } from "@charter-agreement-protocol/verifier";
-import { signPartyReplacement, type ChainView } from "./signer.ts";
-import { SHARED_SOURCE, fixtureBytes, sharedTable, caseContext, expectedFailure, realKey, runCase, resultKey, verifySuccess } from "./test/signer-cases.ts";
+import { signPartyReplacement, type ChainView, type KeyHandle, type SigningRequest } from "./index.ts";
+import { SHARED_SOURCE, fixtureBytes, sharedTable, caseContext, expectedFailure, realKey, replayExpectation, runCase, resultKey, verifySuccess } from "./test/signer-cases.ts";
 
 // Every JSON row in this source table can be expressed by the TS signer.
 // Any future exclusions must name the row id and the Elixir-only shape here.
@@ -35,6 +35,26 @@ test("the signed chain receipt reproduces the shared compact in CAP inspection",
   const { signed, grant } = checked.inspection;
   assert.equal([signed.protected_segment, signed.payload_segment, signed.signature_segment].join("."), row.expected.compact);
   assert.equal(grant.status, "not_verified");
+});
+
+test("party replacement custody receives a marked acceptance request", async () => {
+  const row = sharedTable.cases.find((one) => one.id === "signing-assignment-departing-party");
+  assert.ok(row);
+  const { handle } = realKey(row);
+  const requests: SigningRequest[] = [];
+  const tracked: KeyHandle = {
+    ...handle,
+    sign(request, original) {
+      assert.equal(original, tracked);
+      requests.push(request);
+      return handle.sign(request, original);
+    },
+  };
+  const signed = await signPartyReplacement(row.claims, tracked, caseContext(row) as ChainView);
+  assert.ok(signed.ok, JSON.stringify(signed));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].purpose, "party_replacement");
+  assert.equal(requests[0].kind, "acceptance");
 });
 
 test("replacement list length faults agree with preparation before reading any index", async () => {
@@ -104,7 +124,7 @@ for (const row of sharedTable.cases) {
   test(`shared case ${row.id}`, async () => {
     runRows += 1;
     const { result, counts, context, algorithm } = await runCase(row);
-    const expected = row.expected;
+    const expected = replayExpectation(row);
     const evidence = `${row.id}: Elixir=${JSON.stringify(expected)} TS=${JSON.stringify({ result, counts })}`;
     assert.deepEqual(counts, {
       snapshots: Number(expected.snapshot_called), custody: Number(expected.custody_called),
@@ -132,7 +152,7 @@ for (const row of sharedTable.cases) {
 
 after(() => {
   assert.equal(runRows, expectedRunRows);
-  assert.equal(edSuccesses, 17);
-  assert.equal(mlSuccesses, 8);
+  assert.equal(edSuccesses, 16);
+  assert.equal(mlSuccesses, 7);
   process.stdout.write(`Shared table: ${runRows} run, ${Object.keys(unexpressibleRows).length} unexpressible, ${edSuccesses} exact Ed25519 successes, ${mlSuccesses} verified ML-DSA-65 successes.\n`);
 });

@@ -51,7 +51,7 @@
     parties’ keys in your browser.</p>
     <div class="hero-actions">
       <a class="btn primary" href="#workshop"><svg class="ic"><use href="#i-terminal"/></svg> Form a charter — 60 seconds</a>
-      <a class="btn ghost" href="#install">npm i @charter-agreement-protocol/signer@^1.1.0</a>
+      <a class="btn ghost" href="#install">npm i @charter-agreement-protocol/signer@^2.0.0</a>
     </div>
     <div class="flow" aria-label="The charter flow">
       <div class="actor issuer"><svg class="ic"><use href="#i-seal"/></svg><span>Party A</span><small>descriptor + acceptance</small></div>
@@ -63,7 +63,7 @@
     <p class="custody-note"><svg class="ic"><use href="#i-lock"/></svg> Both parties’ keys stay in this page’s custody —
     <span id="custody-mode" class="pill"></span></p>
     <ul class="badges">
-      <li>signer 1.1.0</li><li>byte-exact · RFC 8785 canonical</li><li>Ed25519 workshop · ML-DSA in Node</li>
+      <li>signer 2.0.0</li><li>byte-exact · RFC 8785 canonical</li><li>Ed25519 workshop · ML-DSA in Node</li>
     </ul>
   </div>
 </section>
@@ -192,7 +192,7 @@
     <article><svg class="ic big"><use href="#i-shield"/></svg><h3>Wrong-key guard</h3>
       <p>Every signature is verified against the snapshot’s public key before the artifact leaves — a custodian misconfiguration fails loudly.</p></article>
     <article><svg class="ic big"><use href="#i-x"/></svg><h3>PQ-ready</h3>
-      <p>Ed25519 today, ML-DSA descriptors from protocol revision 3 — the post-quantum lane is in the registry, not a promise.</p></article>
+      <p>Ed25519 in the browser workshop. Node also supports ML-DSA-65 and ML-DSA-87 signing.</p></article>
   </div>
 </section>
 
@@ -215,13 +215,13 @@
   <p>Two callbacks, both may be async — remote custodians (HSM, KMS) are first-class.</p></div>
   <pre class="code">interface KeyHandle {
   keyIdentity(handle): { kid, publicKey } | Promise&lt;…&gt;   // ONE atomic snapshot
-  sign(message, handle): Uint8Array | Promise&lt;Uint8Array&gt;   // the holder's job
+  sign(request, handle): Uint8Array | Promise&lt;Uint8Array&gt;   // sign request.transcript
 }
 // The verifier checks claims, context, and the holder's descriptor key
 // through prepareSigning, then assembles and verifies with finishSigning.</pre>
   <div class="install-row">
     <p>npm installs approved versions. During release review, download the staged archive for inspection.</p>
-  <pre class="code slim">npm i @charter-agreement-protocol/signer@^1.1.0    # one runtime dep: the verifier package</pre>
+  <pre class="code slim">npm i @charter-agreement-protocol/signer@^2.0.0    # uses verifier ^3.0.0</pre>
   </div>
 </section>
 </main>

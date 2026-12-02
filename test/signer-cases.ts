@@ -48,6 +48,18 @@ type Table = { format_version: number; keys: Record<string, Key>; contexts: Reco
 export const fixtureBytes = readFileSync(new URL("../conformance/signer_cases.json", import.meta.url));
 export const sharedTable: Table = JSON.parse(fixtureBytes.toString("utf8"));
 
+export function replayExpectation(row: Case, limited = false): Expected {
+  const expected = limited ? row.expected_limited ?? row.expected : row.expected;
+  const context = typeof row.context === "string" ? sharedTable.contexts[row.context] : undefined;
+  // Replay the published table verbatim. The chain-only contract changes
+  // bare receipt rows that reach preparation after options and snapshot checks.
+  if (row.kind === "receipt" && context?.type === "revision" && expected.snapshot_called &&
+      expected.shape !== "invalid_key_handle") {
+    return { shape: "refused", code: "signing_refused", snapshot_called: true, custody_called: false };
+  }
+  return expected;
+}
+
 // Elixir outcome                        TypeScript outcome
 // {:ok, result}                         {ok:true, result}
 // {:error, {:refused, code}}            {ok:false, error:"refused", code}
@@ -134,7 +146,7 @@ export function realKey(row: Case) {
       counts.snapshots += 1;
       return { kid: key.kid, publicKey: key.public_key };
     },
-    sign(message) {
+    sign({ transcript: message }) {
       counts.custody += 1;
       return key.mixed_order ? mixedSignature(message, key) : nodeSign(null, message, heldKey);
     },
@@ -215,7 +227,7 @@ export async function runCase(row: Case, signer: Signer = nativeSigner) {
     case "acceptance": result = await signer.signAcceptance(row.claims, handle, context as ChainView, options); break;
     case "party_replacement": result = await signer.signPartyReplacement(row.claims, handle, context as ChainView, options); break;
     case "termination": result = await signer.signTermination(row.claims, handle, context as ChainView, options); break;
-    case "receipt": result = await signer.signReceipt(row.claims, handle, context as ChainView | string, options); break;
+    case "receipt": result = await signer.signReceipt(row.claims, handle, context as ChainView, options); break;
   }
   return { result, counts, context, algorithm };
 }
@@ -223,7 +235,7 @@ export async function runCase(row: Case, signer: Signer = nativeSigner) {
 export function verifySuccess(row: Case, compact: string, context: unknown,
   verifier = { verifyDescriptor, verifyReceipt, verifyChain }) {
   if (row.kind === "descriptor") return verifier.verifyDescriptor(compact, context as DescriptorPredecessor | null);
-  if (row.kind === "receipt") return verifier.verifyReceipt(compact, context as ChainView | string);
+  if (row.kind === "receipt") return verifier.verifyReceipt(compact, context as ChainView);
   const chain = context as ChainView;
   return verifier.verifyChain({
     ...chain,

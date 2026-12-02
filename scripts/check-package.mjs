@@ -72,13 +72,13 @@ try {
     writeFileSync(join(consumer, "verify.mjs"), smoke + `
       const other = generateKeyPairSync("ed25519");
       const claims = JSON.parse(Buffer.from(result.result.descriptor.split(".")[1], "base64url").toString());
-      const wrong = await signDescriptor(claims, {...handle, sign: (message) => nodeSign(null, message, other.privateKey)});
+      const wrong = await signDescriptor(claims, {...handle, sign: ({transcript}) => nodeSign(null, transcript, other.privateKey)});
       if (wrong.ok || wrong.error !== "signing_failed") throw new Error("installed wrong-key guard failed");
       console.log("INSTALLED_SIGNER_CHECKS_PASSED");
     `);
     assert.ok(run(process.execPath, ["verify.mjs"], consumer).trimEnd().endsWith("INSTALLED_SIGNER_CHECKS_PASSED"));
   }
-  const imports = verifier ? "capabilities, verifyChain, type ChainInput" : "signDescriptor, type KeyHandle";
+  const imports = verifier ? "capabilities, verifyChain, type ChainInput" : "signDescriptor, type KeyHandle, type SigningRequest, type SigningPurpose";
   writeFileSync(join(consumer, "types.ts"), `import {${imports}} from '${pkg.name}';\n`);
   writeFileSync(join(consumer, "tsconfig.json"), JSON.stringify({
     compilerOptions: { noEmit: true, strict: true, module: "nodenext", target: "es2023", types: ["node"], typeRoots: [join(root, "node_modules/@types")] },

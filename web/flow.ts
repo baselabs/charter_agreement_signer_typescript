@@ -4,7 +4,7 @@
 // shipping to the live page.
 import { keygen, sign as nobleSign } from "@noble/ed25519";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { signAcceptance, signDescriptor, signReceipt, type ChainView } from "../signer.js";
+import { signAcceptance, signDescriptor, signReceipt, type ChainView, type KeyHandle } from "../index.js";
 import { verifyChain, verifyDescriptor } from "@charter-agreement-protocol/verifier";
 
 export interface CustodyKey {
@@ -98,10 +98,10 @@ export class Workshop {
     };
   }
 
-  handle(p: Party) {
+  handle(p: Party): KeyHandle {
     return {
       keyIdentity: () => ({ kid: p.kid, publicKey: p.key.publicKeyB64 }),
-      sign: (m: Uint8Array) => p.key.sign(m),
+      sign: ({ transcript }) => p.key.sign(transcript),
     };
   }
 
@@ -189,7 +189,7 @@ export class Workshop {
     // Re-form the issuer descriptor under a fresh key claiming the same seat.
     const impostor = await makeKey();
     const r = await signDescriptor(this.descriptorClaims(this.issuer.kid, impostor.publicKeyB64),
-      { keyIdentity: () => ({ kid: this.issuer.kid, publicKey: impostor.publicKeyB64 }), sign: (m: Uint8Array) => impostor.sign(m) });
+      this.handle({ ...this.issuer, key: impostor }));
     if (!r.ok) return { error: `impostor descriptor → ${r.error}` };
     return { revisions: [this.genesisText], acceptances: base.acceptances, descriptors: [r.result.descriptor, this.acceptor.descriptor!], terminations: [] };
   }

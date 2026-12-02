@@ -1,29 +1,34 @@
 // CAP never authorizes.
-// The holder supplies one key snapshot and signs the verifier's prepared
-// message. The verifier owns framing, claims, context, limits, profile,
+// The holder supplies key snapshots and signs the verifier's transcripts.
+// The verifier owns framing, claims, context, limits, profile,
 // key matching, signer scope, assembly, and completion. This package keeps custody and
 // the wrong-key guard.
 
 import {
   DEFAULT_LIMITS,
   algorithmRegistry,
+  capabilities,
   MAXIMUM_LIMITS,
   defaultEmissionName,
   decodeCharterRevision,
+  descriptorPossessionSigningInputs,
   emissions,
   finishSigning,
   retainSigningContext,
+  signerThumbprint,
   verifySignature,
+  type ChainInput,
   type DescriptorPredecessor,
   type Limits,
   type Profile,
   type SigningKind,
+  type SigningRequest,
 } from "@charter-agreement-protocol/verifier";
 
 export type KeySnapshot = { kid: string; publicKey: string };
 export type KeyHandle = {
   keyIdentity(handle: unknown): KeySnapshot | Promise<KeySnapshot>;
-  sign(message: Uint8Array, handle: unknown): Uint8Array | Promise<Uint8Array>;
+  sign(request: SigningRequest, handle: unknown): Uint8Array | Promise<Uint8Array>;
 };
 
 export type SignError =
@@ -37,12 +42,7 @@ export type SignError =
 export type SignOk<T> = { ok: true; result: T };
 export type SignResult<T> = SignOk<T> | ({ ok: false } & SignError);
 
-export type ChainView = {
-  revisions: string[];
-  acceptances: string[];
-  descriptors: string[];
-  terminations: string[];
-};
+export type ChainView = ChainInput;
 
 export type SigningOptions = {
   algorithm?: string | null;
@@ -52,7 +52,11 @@ export type SigningOptions = {
   keyIdentity?: KeySnapshot;
 };
 
-export type DescriptorOptions = SigningOptions & { predecessor?: DescriptorPredecessor | null };
+export type DescriptorOptions = SigningOptions & {
+  predecessor?: DescriptorPredecessor | null;
+  /** One handle per active key ID, required for revision 9. */
+  possessionHandles?: Readonly<Record<string, KeyHandle>>;
+};
 
 const COPY_LIMIT = Symbol("copy limit");
 
@@ -156,6 +160,7 @@ function copyKeyIdentity(value: unknown): KeySnapshot | null {
 }
 
 const OPTION_KEYS = new Set(["algorithm", "limits", "profile", "keyIdentity"]);
+const DESCRIPTOR_OPTION_KEYS = new Set(["predecessor", "possessionHandles"]);
 const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
 const byteArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag)!.get!;
 const byteArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, "byteLength")!.get!;
@@ -232,7 +237,7 @@ function signingOptions(opts: unknown, descriptor: boolean): ResolvedOptions | S
       return { error: "invalid_input", code: "invalid_type" };
     }
     if (!Reflect.ownKeys(opts).every((key) => typeof key === "string" &&
-        (OPTION_KEYS.has(key) || descriptor && key === "predecessor"))) {
+        (OPTION_KEYS.has(key) || descriptor && DESCRIPTOR_OPTION_KEYS.has(key)))) {
       return { error: "invalid_input", code: "invalid_type" };
     }
     const supplied = opts as Record<string, unknown>;
@@ -280,7 +285,7 @@ type CapturedSigning = {
 function captureSigning(
   kind: SigningKind,
   claims: Record<string, unknown>,
-  context: ChainView | string | null,
+  context: ChainView | null,
   opts: DescriptorOptions,
 ): CapturedSigning | SignError {
   const options = signingOptions(opts, kind === "descriptor");
@@ -317,10 +322,11 @@ function captureSigning(
 async function signCaptured(
   { claims, options, retained }: CapturedSigning,
   keyHandle: unknown,
+  possessions: Possession[] | null,
 ): Promise<{ compact: string } | SignError> {
   const prepare = ({ kid, publicKey }: KeySnapshot) => retained.ok ? retained.value(kid, claims, publicKey) : retained;
   const declared = options.keyIdentity;
-  const preflight = declared && prepare(declared);
+  const preflight = possessions === null && declared ? prepare(declared) : undefined;
   if (preflight && !preflight.ok) return prepareError(preflight.code);
 
   const snapshot = await resolveKeyIdentity(keyHandle);
@@ -329,13 +335,26 @@ async function signCaptured(
     return { error: "refused", code: "signing_key_mismatch" };
   }
 
+  if (possessions !== null) {
+    const proofs = await signPossessions(possessions, keyHandle, snapshot, options);
+    if ("error" in proofs) return proofs;
+    claims.possession_proofs = proofs.value;
+  }
   const prepared = preflight ?? prepare(snapshot);
   if (!prepared.ok) return prepareError(prepared.code);
-  const input = prepared.plan.input;
+  const signature = await signRequest(prepared.plan.request, keyHandle, snapshot.publicKey, options);
+  if ("error" in signature) return signature;
+  const finished = finishSigning(prepared.plan, signature.value);
+  if (!finished.ok) return { error: "verification_failed" };
+  return { compact: finished.compact };
+}
 
+async function signRequest(
+  request: SigningRequest, handle: unknown, publicKey: string, options: ResolvedOptions,
+): Promise<{ value: Buffer } | SignError> {
   let signature: Uint8Array;
   try {
-    signature = await (keyHandle as KeyHandle).sign(Buffer.from(input.message), keyHandle);
+    signature = await (handle as KeyHandle).sign({ ...request, transcript: Buffer.from(request.transcript) }, handle);
   } catch (_fault) {
     return { error: "signing_failed" };
   }
@@ -353,26 +372,84 @@ async function signCaptured(
     return { error: "signing_failed" };
   }
   // The verifier's signature guard owns signature length checks.
-  if (!verifySignature(prepared.plan.input.message, checkedSignature, snapshot.publicKey, input.alg, {
+  if (!verifySignature(request.transcript, checkedSignature, publicKey, request.alg, {
     limits: options.limits,
     profile: options.profile,
   })) {
     return { error: "signing_failed" };
   }
-  const finished = finishSigning(prepared.plan, checkedSignature);
-  // No real-crypto path reaches this mapping after preparation and the
-  // custody guard succeed; keep it for a verifier completion error.
-  if (!finished.ok) return { error: "verification_failed" };
-  return { compact: finished.compact };
+  return { value: checkedSignature };
+}
+
+type Possession = { request: SigningRequest; handle: KeyHandle; publicKey: string; thumbprint: string };
+type PossessionProof = { key_thumbprint: string; signature: string };
+
+function capturePossessions({ claims, options, retained }: CapturedSigning, opts: DescriptorOptions): Possession[] | SignError | null {
+  try {
+    const handles = opts.possessionHandles;
+    if (claims?.protocol_revision !== 9) {
+      return handles === undefined ? null : { error: "invalid_input", code: "invalid_type" };
+    }
+    if (!retained.ok) return prepareError(retained.code);
+    if (Object.hasOwn(claims, "possession_proofs")) return { error: "invalid_input", code: "signing_input_invalid" };
+    const inputs = descriptorPossessionSigningInputs(claims, { limits: options.limits, profile: options.profile });
+    if (!inputs.ok) return prepareError(inputs.code);
+    if (handles === null || typeof handles !== "object" || Array.isArray(handles) ||
+        Reflect.ownKeys(handles).length !== inputs.value.length) return { error: "invalid_key_handle" };
+
+    const keys = claims.verification_keys as { key_id: string; public_key: string }[];
+    const possessions: Possession[] = [];
+    for (const request of inputs.value) {
+      if (!Object.hasOwn(handles, request.kid)) return { error: "invalid_key_handle" };
+      const handle = handles[request.kid];
+      if (handle === null || typeof handle !== "object") return { error: "invalid_key_handle" };
+      const key = keys.find((entry) => entry.key_id === request.kid)!;
+      const thumbprint = signerThumbprint(key);
+      if (!thumbprint.ok) return prepareError(thumbprint.code);
+      possessions.push({ request, handle, publicKey: key.public_key, thumbprint: thumbprint.value });
+    }
+    return possessions;
+  } catch (_fault) {
+    return { error: "invalid_input", code: "invalid_type" };
+  }
+}
+
+async function signPossessions(
+  possessions: Possession[], continuityHandle: unknown, continuitySnapshot: KeySnapshot, options: ResolvedOptions,
+): Promise<{ value: PossessionProof[] } | SignError> {
+  const allowed = options.profile?.algorithms;
+  const revisions = options.profile?.revisions;
+  const supported = capabilities().algorithms.filter((row) => row.verifiable).map((row) => row.name);
+  const value: PossessionProof[] = [];
+  for (const { request, handle, publicKey, thumbprint } of possessions) {
+    if (allowed && !allowed.includes(request.alg)) {
+      return { error: "invalid_input", code: "algorithm_outside_profile" };
+    }
+    if (revisions && (revisions.min > request.protocol_revision || revisions.max < request.protocol_revision)) {
+      return { error: "invalid_input", code: "revision_outside_profile" };
+    }
+    if (!supported.includes(request.alg)) return { error: "algorithm_unsupported_on_substrate" };
+    const snapshot = handle === continuityHandle ? continuitySnapshot : await resolveKeyIdentity(handle);
+    if ("error" in snapshot) return snapshot;
+    if (snapshot.kid !== request.kid || snapshot.publicKey !== publicKey) {
+      return { error: "refused", code: "signing_key_mismatch" };
+    }
+    const signature = await signRequest(request, handle, snapshot.publicKey, options);
+    if ("error" in signature) return signature;
+    value.push({ key_thumbprint: thumbprint, signature: signature.value.toString("base64url") });
+  }
+  return { value };
 }
 
 function signArtifact<T>(
-  kind: SigningKind, claims: Record<string, unknown>, keyHandle: unknown, context: ChainView | string | null,
+  kind: SigningKind, claims: Record<string, unknown>, keyHandle: unknown, context: ChainView | null,
   opts: DescriptorOptions, result: (compact: string) => T,
 ): Promise<SignResult<T>> {
   const captured = captureSigning(kind, claims, context, opts);
-  return "error" in captured ? Promise.resolve<SignResult<T>>({ ok: false, ...captured }) :
-    artifactResult(signCaptured(captured, keyHandle), result);
+  if ("error" in captured) return Promise.resolve({ ok: false, ...captured });
+  const possessions = kind === "descriptor" ? capturePossessions(captured, opts) : null;
+  if (possessions && "error" in possessions) return Promise.resolve({ ok: false, ...possessions });
+  return artifactResult(signCaptured(captured, keyHandle, possessions), result);
 }
 
 async function artifactResult<T>(
@@ -394,10 +471,10 @@ export function signDescriptor(
 export function signReceipt(
   claims: Record<string, unknown>,
   keyHandle: unknown,
-  context: ChainView | string,
+  chain: ChainView,
   opts: SigningOptions = {},
 ): Promise<SignResult<{ receipt: string }>> {
-  return signArtifact("receipt", claims, keyHandle, context, opts, (receipt) => ({ receipt }));
+  return signArtifact("receipt", claims, keyHandle, chain, opts, (receipt) => ({ receipt }));
 }
 
 export function signAcceptance(

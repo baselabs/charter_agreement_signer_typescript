@@ -13,7 +13,8 @@ import {
   signTermination,
   type ChainView,
   type KeyHandle,
-} from "./signer.ts";
+  type SigningRequest,
+} from "./index.ts";
 import {
   canonical,
   prepareSigning,
@@ -21,6 +22,8 @@ import {
   type SigningKind,
   decodeCharterRevision,
   decodeJsonText,
+  descriptorNextKeyCommitment,
+  descriptorPossessionSigningInputs,
   descriptorSigningInput,
   acceptanceSigningInput,
   terminationSigningInput,
@@ -51,7 +54,7 @@ function rawKeyHandle(seed: Buffer, kid: string): { handle: unknown } {
       // Derive the public key from the held private KeyObject.
       return { kid, publicKey: derivedPublic(keys.privateKey) };
     },
-    sign(message: Uint8Array, _h: unknown) {
+    sign({ transcript: message }, _h: unknown) {
       return new Uint8Array(nodeSign(null, Buffer.from(message), keys.privateKey));
     },
   };
@@ -125,24 +128,28 @@ function copyChain(chain: ChainView): ChainView {
   };
 }
 
-test("signReceipt keeps entry acceptances when sign empties the caller's array", async () => {
-  const chain = copyChain(world.genesisView);
+test("signReceipt keeps entry acceptances when custody removes them from the caller's array", async () => {
+  const chain = copyChain(world.advancedView);
   const keys = ed25519FromSeed(Buffer.alloc(32, 11));
   let signs = 0;
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid: "issuer-key-001", publicKey: derivedPublic(keys.privateKey) }),
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
-      chain.acceptances.length = 0;
+      chain.acceptances.length = world.genesisView.acceptances.length;
       return nodeSign(null, message, keys.privateKey);
     },
   };
-  const result = await signReceipt(receiptClaims(), handle, chain);
+  const claims = { ...receiptClaims(), revision_digest: world.successorDigest, revision_number: 2 };
+  const result = await signReceipt(claims, handle, chain);
   assert.equal(signs, 1);
-  assert.equal(chain.acceptances.length, 0);
+  assert.equal(chain.acceptances.length, world.genesisView.acceptances.length);
   assert.ok(result.ok, JSON.stringify(result));
-  assert.ok(verifyReceipt(result.result.receipt, world.genesisView).ok);
-  assert.equal(verifyReceipt(result.result.receipt, chain).ok, false);
+  const retained = verifyReceipt(result.result.receipt, world.advancedView);
+  const changed = verifyReceipt(result.result.receipt, chain);
+  assert.ok(retained.ok && changed.ok, JSON.stringify({ retained, changed }));
+  assert.equal(retained.facts.named_revision, "accepted");
+  assert.equal(changed.facts.named_revision, "proposed");
 });
 
 test("signReceipt copies all four arrays before keyIdentity can mutate them", async () => {
@@ -154,7 +161,7 @@ test("signReceipt copies all four arrays before keyIdentity can mutate them", as
         chain[field].splice(0, chain[field].length, "invalid artifact text");
         return { kid: "issuer-key-001", publicKey: derivedPublic(keys.privateKey) };
       },
-      sign: (message) => nodeSign(null, message, keys.privateKey),
+      sign: ({ transcript: message }) => nodeSign(null, message, keys.privateKey),
     };
     const result = await signReceipt(receiptClaims(), handle, chain);
     assert.ok(result.ok, `${field}: ${JSON.stringify(result)}`);
@@ -179,7 +186,7 @@ test("acceptance and termination retain entry views across both key callbacks", 
           if (mutateAt === "identity") mutate();
           return { kid: "issuer-key-001", publicKey: derivedPublic(keys.privateKey) };
         },
-        sign(message) {
+        sign({ transcript: message }) {
           if (mutateAt === "sign") mutate();
           return nodeSign(null, message, keys.privateKey);
         },
@@ -215,7 +222,7 @@ test("unsupported algorithm values return algorithm_unsupported before either ke
       identities += 1;
       return { kid: "issuer-key-001", publicKey: derivedPublic(keys.privateKey) };
     },
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -253,7 +260,7 @@ test("malformed key snapshots return invalid_key_handle on every signing entry p
   let signs = 0;
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid: "", publicKey: derivedPublic(keys.privateKey) }),
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -273,7 +280,7 @@ test("empty or non-string snapshot public keys remain invalid before signing", a
   for (const publicKey of ["", " ", null, undefined, 42, new Uint8Array(32)]) {
     const handle: KeyHandle = {
       keyIdentity: () => ({ kid: "snapshot-key", publicKey } as never),
-      sign(message) {
+      sign({ transcript: message }) {
         signs += 1;
         return nodeSign(null, message, keys.privateKey);
       },
@@ -294,7 +301,7 @@ test("Node mints Ed25519 and ML-DSA-65 genesis descriptors with real keys", asyn
     let signs = 0;
     const handle: KeyHandle = {
       keyIdentity: () => ({ kid: "genesis-key", publicKey }),
-      sign(message) {
+      sign({ transcript: message }) {
         signs += 1;
         return nodeSign(null, message, keys.privateKey);
       },
@@ -325,7 +332,7 @@ function callbackCounts(seed: number, kid: string) {
       counts.identities += 1;
       return { kid, publicKey: derivedPublic(keys.privateKey) };
     },
-    sign(message) {
+    sign({ transcript: message }) {
       counts.signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -370,11 +377,11 @@ test("unknown option keys and throwing getters return invalid_type before either
 test("a handle that is not an object, or whose keyIdentity throws, is invalid_key_handle before signing", async () => {
   let signs = 0;
   const keys = ed25519FromSeed(Buffer.alloc(32, 11));
-  const throwing = {
+  const throwing: KeyHandle = {
     keyIdentity() {
       throw new Error("custody unavailable");
     },
-    sign(message: Uint8Array) {
+    sign({ transcript: message }) {
       signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -444,7 +451,7 @@ test("claims changed by a key callback after entry do not change what is signed,
           target[field] = changed;
           return { kid: "issuer-key-001", publicKey };
         },
-        sign: (message) => nodeSign(null, message, keys.privateKey),
+        sign: ({ transcript: message }) => nodeSign(null, message, keys.privateKey),
       };
       const result = await call(claims, handle);
       assert.ok(result.ok, `${kind} ${label}: ${JSON.stringify(result)}`);
@@ -496,9 +503,9 @@ test("signDescriptor refuses a claims/algorithm mismatch before any key use", as
   let signs = 0;
   const counted: KeyHandle = {
     keyIdentity: (h) => (handle as KeyHandle).keyIdentity(h),
-    sign(message, h) {
+    sign(request, h) {
       signs += 1;
-      return (handle as KeyHandle).sign(message, h);
+      return (handle as KeyHandle).sign(request, h);
     },
   };
   const result = await signDescriptor(claims, counted);
@@ -515,7 +522,7 @@ test("the wrong-key guard rejects a signature from a different key", async () =>
 
   const rogueHandle: KeyHandle = {
     keyIdentity: (_h: unknown) => ({ kid: "test-key-003", publicKey: snapshot.publicKey }),
-    sign(message: Uint8Array, _h: unknown) {
+    sign({ transcript: message }, _h: unknown) {
       return new Uint8Array(nodeSign(null, Buffer.from(message), rogue.privateKey));
     },
   };
@@ -789,7 +796,7 @@ function countingHandle(): { handle: unknown; touches: () => number } {
   const keys = ed25519FromSeed(Buffer.alloc(32, 7));
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid: "counted-key", publicKey: derivedPublic(keys.privateKey) }),
-    sign(message) {
+    sign({ transcript: message }) {
       touches += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -1216,7 +1223,7 @@ function generatedHandle(algorithm: "Ed25519" | "ML-DSA-65", kid: string) {
   const counts = { signs: 0 };
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid, publicKey }),
-    sign(message) {
+    sign({ transcript: message }) {
       counts.signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -1234,6 +1241,202 @@ function genesisClaims(algorithm: "Ed25519" | "ML-DSA-65", kid: string, publicKe
     effective_from: "2026-08-25T10:00:00Z",
   };
 }
+
+function descriptorKey(kid: string, algorithm: "Ed25519" | "ML-DSA-44" | "ML-DSA-87" = "Ed25519") {
+  const keys = algorithm === "Ed25519" ? generateKeyPairSync("ed25519") :
+    algorithm === "ML-DSA-44" ? generateKeyPairSync("ml-dsa-44") : generateKeyPairSync("ml-dsa-87");
+  const length = algorithm === "Ed25519" ? 32 : algorithm === "ML-DSA-44" ? 1312 : 2592;
+  const publicKey = keys.publicKey.export({ type: "spki", format: "der" }).subarray(-length).toString("base64url");
+  const counts = { snapshots: 0, signs: 0 };
+  const handle: KeyHandle = {
+    keyIdentity() {
+      counts.snapshots += 1;
+      return { kid, publicKey };
+    },
+    sign(request) {
+      counts.signs += 1;
+      return nodeSign(null, request.transcript, keys.privateKey);
+    },
+  };
+  return { handle, counts, declaration: { key_id: kid, algorithm, public_key: publicKey, status: "active" } };
+}
+
+test("descriptor custody receives verifier-ordered possession requests before continuity", async () => {
+  const issuer = descriptorKey("issuer");
+  const alternate = descriptorKey("alternate", "ML-DSA-87");
+  const retired = descriptorKey("retired");
+  const claims = {
+    ...genesisClaims("Ed25519", "issuer", issuer.declaration.public_key),
+    protocol_revision: 9,
+    verification_keys: [alternate.declaration, issuer.declaration, { ...retired.declaration, status: "retired" }],
+  };
+  const observed: SigningRequest[] = [];
+  const tracked = (original: KeyHandle): KeyHandle => ({
+    ...original,
+    sign(request, handle) {
+      assert.equal(handle, this);
+      observed.push(request);
+      return original.sign(request, original);
+    },
+  });
+  const continuity = tracked(issuer.handle);
+  const handles = { issuer: continuity, alternate: tracked(alternate.handle) };
+  const expected = descriptorPossessionSigningInputs(claims);
+  assert.ok(expected.ok, JSON.stringify(expected));
+  const signed = await signDescriptor(claims, continuity, { possessionHandles: handles });
+  assert.ok(signed.ok, JSON.stringify(signed));
+  assert.deepEqual(observed.slice(0, -1), expected.value);
+  assert.deepEqual(issuer.counts, { snapshots: 1, signs: 2 });
+  assert.deepEqual(alternate.counts, { snapshots: 1, signs: 1 });
+  assert.deepEqual(retired.counts, { snapshots: 0, signs: 0 });
+
+  const [header, payload] = signed.result.descriptor.split(".");
+  assert.deepEqual(observed.at(-1), {
+    purpose: "descriptor_continuity", kind: "party_descriptor", protocol_revision: 9,
+    kid: "issuer", alg: "Ed25519", transcript: Buffer.from(header + "." + payload),
+  });
+  const proven = JSON.parse(Buffer.from(payload, "base64url").toString());
+  const thumbprints = expected.value.map(({ kid }) => {
+    const key = claims.verification_keys.find((entry) => entry.key_id === kid);
+    const thumbprint = signerThumbprint(key);
+    assert.ok(thumbprint.ok);
+    return thumbprint.value;
+  });
+  assert.deepEqual(proven.possession_proofs.map((proof: { key_thumbprint: string }) => proof.key_thumbprint), thumbprints);
+  assert.ok(verifyDescriptor(signed.result.descriptor).ok);
+});
+
+test("descriptor signing fails closed on possession custody and wrong identities", async () => {
+  const issuer = descriptorKey("issuer");
+  const alternate = descriptorKey("alternate");
+  const claims = {
+    ...genesisClaims("Ed25519", "issuer", issuer.declaration.public_key),
+    protocol_revision: 9, verification_keys: [issuer.declaration, alternate.declaration],
+  };
+  const handles = { issuer: issuer.handle, alternate: alternate.handle };
+  const invalid = { ok: false, error: "invalid_key_handle" };
+  assert.deepEqual(await signDescriptor(claims, issuer.handle), invalid);
+  assert.deepEqual(await signDescriptor(claims, issuer.handle, { possessionHandles: { issuer: issuer.handle } }), invalid);
+  assert.deepEqual(await signDescriptor(claims, issuer.handle, { possessionHandles: { ...handles, extra: alternate.handle } }), invalid);
+  const expected = descriptorPossessionSigningInputs(claims);
+  assert.ok(expected.ok, JSON.stringify(expected));
+  const first = expected.value[0].kid;
+  const wrongHandle = first === "issuer" ? alternate.handle : issuer.handle;
+  assert.deepEqual(await signDescriptor(claims, issuer.handle, {
+    possessionHandles: { ...handles, [first]: wrongHandle },
+  }), { ok: false, error: "refused", code: "signing_key_mismatch" });
+  assert.equal(issuer.counts.signs + alternate.counts.signs, 0);
+
+  let continuityCalls = 0;
+  let possessionCalls = 0;
+  const continuityOnly: KeyHandle = {
+    ...issuer.handle,
+    sign(request, handle) {
+      if (request.purpose === "descriptor_possession") {
+        possessionCalls += 1;
+        throw new Error("custody policy excludes possession transcripts");
+      }
+      continuityCalls += 1;
+      return issuer.handle.sign(request, handle);
+    },
+  };
+  const failure = { ok: false, error: "signing_failed" };
+  assert.deepEqual(await signDescriptor(claims, continuityOnly, {
+    possessionHandles: { ...handles, issuer: continuityOnly },
+  }), failure);
+  assert.equal(possessionCalls, 1);
+  assert.equal(continuityCalls, 0);
+
+  let wrongCalls = 0;
+  const wrongSignature: KeyHandle = {
+    ...alternate.handle,
+    sign(request, handle) {
+      wrongCalls += 1;
+      return issuer.handle.sign(request, handle);
+    },
+  };
+  const trackedContinuity: KeyHandle = {
+    ...issuer.handle,
+    sign(request, handle) {
+      if (request.purpose === "descriptor_continuity") continuityCalls += 1;
+      return issuer.handle.sign(request, handle);
+    },
+  };
+  assert.deepEqual(await signDescriptor(claims, trackedContinuity, {
+    possessionHandles: { issuer: trackedContinuity, alternate: wrongSignature },
+  }), failure);
+  assert.equal(wrongCalls, 1);
+  assert.equal(continuityCalls, 0);
+});
+
+test("descriptor recovery uses fresh overlap proofs and honors preceding commitments", async () => {
+  const issuer = descriptorKey("issuer");
+  const lost = descriptorKey("lost");
+  const original = {
+    ...genesisClaims("Ed25519", "issuer", issuer.declaration.public_key),
+    protocol_revision: 8, verification_keys: [issuer.declaration, lost.declaration],
+  };
+  const promise = descriptorNextKeyCommitment(original.verification_keys);
+  assert.ok(promise.ok, JSON.stringify(promise));
+  const nextProofs: SigningRequest[] = [];
+  const overlap: KeyHandle = {
+    ...issuer.handle,
+    sign(request, handle) {
+      if (request.purpose === "descriptor_possession") nextProofs.push(request);
+      return issuer.handle.sign(request, handle);
+    },
+  };
+  for (const committed of [false, true]) {
+    const root = committed ? await signDescriptor({ ...original, next_key_commitment: promise.value }, issuer.handle) :
+      await signDescriptor({ ...original, protocol_revision: 9 }, overlap, {
+        possessionHandles: { issuer: overlap, lost: lost.handle },
+      });
+    assert.ok(root.ok, JSON.stringify(root));
+    const previous = verifyDescriptor(root.result.descriptor);
+    assert.ok(previous.ok, JSON.stringify(previous));
+    const digest = previous.facts.descriptor_digest;
+    const successor = {
+      ...original, protocol_revision: 9, descriptor_number: 2, party_id: digest, prev_descriptor_digest: digest,
+      effective_from: "2026-08-26T00:00:00Z",
+    };
+    const options = { predecessor: previous.facts, possessionHandles: { issuer: overlap } };
+    if (committed) {
+      assert.deepEqual(await signDescriptor({ ...successor, verification_keys: [issuer.declaration] }, overlap, options),
+        { ok: false, error: "invalid_input", code: "descriptor_commitment_mismatch" });
+      const opened = await signDescriptor(successor, overlap, { ...options, possessionHandles: { issuer: overlap, lost: lost.handle } });
+      assert.ok(opened.ok, JSON.stringify(opened));
+      assert.ok(verifyDescriptor(opened.result.descriptor, previous.facts).ok);
+      continue;
+    }
+    for (const lostEntry of [[], [{ ...lost.declaration, status: "retired" }]]) {
+      const recovered = await signDescriptor({ ...successor, verification_keys: [issuer.declaration, ...lostEntry] }, overlap, options);
+      assert.ok(recovered.ok, JSON.stringify(recovered));
+      assert.ok(verifyDescriptor(recovered.result.descriptor, previous.facts).ok);
+    }
+    assert.equal(lost.counts.signs, 1);
+    assert.equal(nextProofs.length, 3);
+    for (const request of nextProofs.slice(1)) {
+      assert.equal(request.kid, "issuer");
+      assert.notDeepEqual(request.transcript, nextProofs[0].transcript);
+    }
+  }
+  assert.equal(lost.counts.signs, 2);
+});
+
+test("descriptors requiring possession refuse verify-only declarations before custody", async () => {
+  const issuer = descriptorKey("issuer");
+  const archived = descriptorKey("archived", "ML-DSA-44");
+  const claims = genesisClaims("Ed25519", "issuer", issuer.declaration.public_key);
+  for (const status of ["active", "retired"]) {
+    assert.deepEqual(await signDescriptor({
+      ...claims, protocol_revision: 9,
+      verification_keys: [issuer.declaration, { ...archived.declaration, status }],
+    }, issuer.handle, { possessionHandles: { issuer: issuer.handle, archived: archived.handle } }),
+    { ok: false, error: "invalid_input", code: "descriptor_invalid" });
+  }
+  assert.deepEqual(issuer.counts, { snapshots: 0, signs: 0 });
+  assert.deepEqual(archived.counts, { snapshots: 0, signs: 0 });
+});
 
 test("profiles excluding the signing party history or revision reject before signing", async () => {
   for (const profile of [{ algorithms: ["ML-DSA-65"] }, { revisions: { min: 3, max: 3 } }]) {
@@ -1271,12 +1474,30 @@ test("limits include the final signature bytes and allow exactly the compact siz
   }
 });
 
-test("receipts can use a bare revision text with a real unnamed key", async () => {
-  const { handle, counts } = callbackCounts(99, "receipt-key");
-  const result = await signReceipt(receiptClaims(), handle, world.genesisText);
-  assert.ok(result.ok, JSON.stringify(result));
+test("receipt signing refuses bare, absent, and proposed revision evidence", async () => {
+  const { handle, counts } = callbackCounts(11, "issuer-key-001");
+  const refused = { ok: false, error: "refused", code: "signing_refused" };
+  assert.deepEqual(await signReceipt(receiptClaims(), handle, world.genesisText as never), refused);
+  const successor = { ...receiptClaims(), revision_digest: world.successorDigest, revision_number: 2 };
+  assert.deepEqual(await signReceipt(successor, handle, world.genesisView), refused);
+  const proposed = { ...world.genesisView, revisions: [...world.genesisView.revisions, world.successorText] };
+  assert.deepEqual(await signReceipt(successor, handle, proposed), refused);
+  assert.equal(counts.signs, 0);
+
+  const signed = await signReceipt(successor, handle, world.advancedView);
+  assert.ok(signed.ok, JSON.stringify(signed));
   assert.equal(counts.signs, 1);
-  assert.ok(verifyReceipt(result.result.receipt, world.genesisText).ok);
+});
+
+test("receipt signing keeps governing mismatch as a verification fact", async () => {
+  const { handle, counts } = callbackCounts(11, "issuer-key-001");
+  const signed = await signReceipt(receiptClaims(), handle, world.advancedView);
+  assert.ok(signed.ok, JSON.stringify(signed));
+  assert.equal(counts.signs, 1);
+  const verified = verifyReceipt(signed.result.receipt, world.advancedView);
+  assert.ok(verified.ok, JSON.stringify(verified));
+  assert.equal(verified.facts.named_revision, "accepted");
+  assert.equal(verified.facts.governing_match, "mismatch");
 });
 
 test("successor descriptors use the retained predecessor for both algorithms", async () => {
@@ -1321,7 +1542,7 @@ test("key encoding checks follow context type and claims checks", async () => {
   let signs = 0;
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid: "issuer-key-001", publicKey: "" }),
-    sign(message) { signs += 1; return nodeSign(null, message, keys.privateKey); },
+    sign({ transcript: message }) { signs += 1; return nodeSign(null, message, keys.privateKey); },
   };
   assert.deepEqual(await signDescriptor({}, handle), { ok: false, error: "invalid_input", code: "signing_input_invalid" });
   assert.deepEqual(await signReceipt({}, handle, null as never), { ok: false, error: "invalid_input", code: "invalid_type" });
@@ -1426,7 +1647,7 @@ test("entry copies retain limits, profiles and predecessor lineage across callba
         if (mutateAt === "identity") mutate();
         return { kid: "issuer-key-001", publicKey };
       },
-      async sign(message) {
+      async sign({ transcript: message }) {
         await Promise.resolve();
         if (mutateAt === "sign") mutate();
         return nodeSign(null, message, keys.privateKey);
@@ -1472,7 +1693,7 @@ test("the verifier checks canonical key encodings and lengths before signing", a
   for (const publicKey of [good + "=", Buffer.alloc(31).toString("base64url"), Buffer.alloc(33).toString("base64url"), Buffer.alloc(32).toString("base64url"), "not base64url"]) {
     const handle: KeyHandle = {
       keyIdentity: () => ({ kid: "issuer-key-001", publicKey }),
-      sign(message) { signs += 1; return nodeSign(null, message, keys.privateKey); },
+      sign({ transcript: message }) { signs += 1; return nodeSign(null, message, keys.privateKey); },
     };
     for (const { kind, call } of signingCalls(handle)) {
       assert.deepEqual(await call({}), { ok: false, error: "invalid_key_handle" }, kind);
@@ -1496,7 +1717,7 @@ test("Ed25519 point admission rejects invalid snapshot keys on every entry point
     const counts = { identities: 0, signs: 0 };
     const handle: KeyHandle = {
       keyIdentity() { counts.identities += 1; return { kid: "issuer-key-001", publicKey }; },
-      sign(message) { counts.signs += 1; return nodeSign(null, message, keys.privateKey); },
+      sign({ transcript: message }) { counts.signs += 1; return nodeSign(null, message, keys.privateKey); },
     };
     for (const { kind, call } of signingCalls(handle)) {
       const before = counts.identities;
@@ -1514,7 +1735,7 @@ test("signature faults and truncated real signatures remain signing_failed", asy
     let signs = 0;
     const handle: KeyHandle = {
       keyIdentity: () => ({ kid: "issuer-key-001", publicKey }),
-      sign(message) {
+      sign({ transcript: message }) {
         signs += 1;
         if (failure === "crypto") return nodeSign("unsupported-digest", message, keys.privateKey);
         return nodeSign(null, message, keys.privateKey).subarray(0, 63);
@@ -1534,7 +1755,7 @@ test("the wrong-key guard rejects bytes changed in place by the signing callback
   let signs = 0;
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid: "issuer-key-001", publicKey }),
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
       // A real signature over changed bytes must fail the custody guard.
       message[0] ^= 1;
@@ -1554,7 +1775,7 @@ test("guard and completion copy real signature bytes without conversion hooks", 
   let reads = 0;
   const handle: KeyHandle = {
     keyIdentity: () => ({ kid: "issuer-key-001", publicKey: derivedPublic(keys.privateKey) }),
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
       const signature = new Uint8Array(nodeSign(null, message, keys.privateKey));
       Object.defineProperties(signature, {
@@ -1661,7 +1882,7 @@ test("entry copies retain shared and nested claims before keyIdentity", async ()
       row.value = "changed";
       return { kid: "issuer-key-001", publicKey: derivedPublic(keys.privateKey) };
     },
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -1769,7 +1990,7 @@ test("the key snapshot precedes context type errors in prepareSigning", async ()
       identities += 1;
       return { kid: "", publicKey: derivedPublic(keys.privateKey) };
     },
-    sign(message) {
+    sign({ transcript: message }) {
       signs += 1;
       return nodeSign(null, message, keys.privateKey);
     },
@@ -1796,6 +2017,32 @@ test("successful signing reads exactly one key snapshot on every entry point", a
   }
 });
 
+test("custody receives the prepared artifact kind and purpose", async () => {
+  const { handle } = callbackCounts(11, "issuer-key-001");
+  const requests: SigningRequest[] = [];
+  const tracked: KeyHandle = {
+    ...(handle as KeyHandle),
+    sign(request, original) {
+      assert.equal(original, tracked);
+      requests.push(request);
+      return (handle as KeyHandle).sign(request, original);
+    },
+  };
+  for (const { kind, call } of signingCalls(tracked)) {
+    const signed = await call({});
+    assert.ok(signed.ok, JSON.stringify(signed));
+    const compact = Object.values(signed.result)[0];
+    assert.deepEqual(requests.pop(), {
+      purpose: kind === "descriptor" ? "descriptor_continuity" : kind,
+      kind: kind === "descriptor" ? "party_descriptor" : kind,
+      protocol_revision: 2,
+      kid: "issuer-key-001",
+      alg: "Ed25519",
+      transcript: Buffer.from(compact.split(".").slice(0, 2).join(".")),
+    });
+  }
+});
+
 test("a wrong key algorithm returns signing_key_mismatch before signing", async () => {
   const fixture = generatedHandle("ML-DSA-65", "issuer-key-001");
   for (const { kind, claims } of signingCalls(fixture.handle)) {
@@ -1819,7 +2066,7 @@ test("the signature guard rejects short and long real signatures for both algori
       let signs = 0;
       const handle: KeyHandle = {
         keyIdentity: () => ({ kid: "length-key", publicKey }),
-        sign(message) {
+        sign({ transcript: message }) {
           signs += 1;
           const signature = nodeSign(null, message, keys.privateKey);
           const resized = length === "short" ? signature.subarray(0, signature.length - 1) : Buffer.concat([signature, Buffer.from([0])]);
@@ -1842,7 +2089,7 @@ test("real signature bytes work as Buffer, plain and cross-realm Uint8Array", as
       const counts = { identities: 0, signs: 0 };
       const handle: KeyHandle = {
         keyIdentity() { counts.identities += 1; return { kid: "bytes-key", publicKey }; },
-        sign(message) {
+        sign({ transcript: message }) {
           counts.signs += 1;
           const bytes = nodeSign(null, message, keys.privateKey);
           if (format === "buffer") return bytes;

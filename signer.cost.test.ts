@@ -12,7 +12,7 @@ for (const shape of ["shared limits", "proxy algorithms", "shared claims", "prox
       const counts = { identities: 0, signs: 0, lengths: 0, entries: 0 };
       const handle = {
         keyIdentity() { counts.identities += 1; return { kid: "cost-key", publicKey }; },
-        sign(message) { counts.signs += 1; return nodeSign(null, message, keys.privateKey); },
+        sign({ transcript: message }) { counts.signs += 1; return nodeSign(null, message, keys.privateKey); },
       };
       const claims = {
         protocol_revision: 2, descriptor_number: 1,

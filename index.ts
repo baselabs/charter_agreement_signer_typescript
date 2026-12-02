@@ -19,3 +19,5 @@ export {
   type SignError,
   type SignResult,
 } from "./signer.ts";
+
+export type { SigningPurpose, SigningRequest } from "@charter-agreement-protocol/verifier";

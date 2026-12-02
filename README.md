@@ -68,8 +68,8 @@ const handle = {
   keyIdentity() {
     return { kid: "my-key-001", publicKey: publicKeyBase64url };
   },
-  sign(message) {
-    return nodeSign(null, message, privateKey);
+  sign({ transcript }) {
+    return nodeSign(null, transcript, privateKey);
   },
 };
 

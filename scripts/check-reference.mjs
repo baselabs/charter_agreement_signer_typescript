@@ -91,33 +91,11 @@ try {
     }
     console.log("Elixir reference archive and all 17 corpus files match");
   } else {
-    const released = JSON.parse(read("signer_cases.json"));
-    const current = JSON.parse(readFileSync(join(root, "conformance/signer_cases.json")));
-    assert.deepEqual(Object.keys(current).sort(), Object.keys(released).sort());
-    assert.equal(current.format_version, released.format_version);
-    for (const section of ["keys", "contexts"]) {
-      for (const [name, value] of Object.entries(released[section])) {
-        assert.deepEqual(current[section][name], value, `${section}.${name}`);
-      }
-    }
-    assert.equal(released.cases.length, 121);
-    const byId = new Map(current.cases.map((one) => [one.id, one]));
-    for (const one of released.cases) {
-      const vendored = byId.get(one.id);
-      if (reference.version === "1.0.0" && one.id === "acceptance-unheld-successor") {
-        // CAP 1.3 refuses a proposed predecessor before looking up descriptor history.
-        assert.deepEqual(one.expected, {
-          code: "acceptance_claims_mismatch", custody_called: false, shape: "invalid_input", snapshot_called: true,
-        }, one.id);
-        assert.deepEqual(vendored, {
-          ...one,
-          expected: { ...one.expected, code: "signing_refused", shape: "refused" },
-        }, one.id);
-      } else {
-        assert.deepEqual(vendored, one, one.id);
-      }
-    }
-    console.log(`Released Elixir signer table retained: ${released.cases.length} rows`);
+    const released = read("signer_cases.json");
+    assert.deepEqual(readFileSync(join(root, "conformance/signer_cases.json")), released);
+    const { cases } = JSON.parse(released);
+    assert.equal(cases.length, 137);
+    console.log(`Released Elixir signer table retained byte for byte: ${cases.length} rows`);
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
