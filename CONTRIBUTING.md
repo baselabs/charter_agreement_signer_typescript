@@ -116,7 +116,8 @@ installed archive.
    successful `qualified` check, and the absence of the version tag.
 4. Once npm serves the version, collect the verified `release-assets` artifact.
    Compare the tarball with npm's bytes and tag the commit named by
-   `release.json` as `v<version>`. Create the GitHub release from those files.
+   `release.json` as `baselabs_charter_agreement_protocol_signer-v<version>`.
+   Create the GitHub release from those files.
 
 The workflow builds the supplied commit, loads the registry script from
 the workflow revision, and inspects the package and workshop archives.
@@ -157,8 +158,9 @@ against the tarball npm serves.
 To verify a release, download the npm tarball, site archive, and `SHA256SUMS`
 from the matching [GitHub release](https://github.com/baselabs/charter_agreement_signer_typescript/releases).
 Run `sha256sum --check SHA256SUMS` in their directory. Compare the tarball's
-SHA-512 with npm's `dist.integrity`. Replace `<version>` in the commands
-with the version you are verifying.
+SHA-512 with npm's `dist.integrity`. Replace `<version>` with the version
+and `<release-tag>` with the tag on the GitHub release. Releases through
+1.1.0 use `v<version>`.
 
 ```console
 npm view '@charter-agreement-protocol/signer@<version>' repository.url dist.integrity dist.attestations
@@ -168,7 +170,7 @@ Download the attestation bundle before verifying the release source against
 the tag. The GitHub attestation API cannot filter on custom predicate types.
 
 ```sh
-published_commit=$(gh api "repos/baselabs/charter_agreement_signer_typescript/commits/v<version>" -q .sha)
+published_commit=$(gh api "repos/baselabs/charter_agreement_signer_typescript/commits/<release-tag>" -q .sha)
 archive="charter-agreement-protocol-signer-<version>.tgz"
 digest=$(sha256sum < "$archive")
 gh attestation download "$archive" --repo baselabs/charter_agreement_signer_typescript &&
