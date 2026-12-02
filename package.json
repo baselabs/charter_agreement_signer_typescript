@@ -45,7 +45,7 @@
     "check:package": "node scripts/check-package.mjs",
     "check": "npm run typecheck && npm run typecheck:web && npm run test && npm run build && npm run build:site && npm run check:package",
     "check:verifier": "npm run check:reference && node scripts/check-verifier.mjs",
-    "gate": "scripts/toolchain.sh --self-test && go run github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca && npm run test:release && npm run check:reference && npm ci --dry-run --ignore-scripts --no-audit && npm audit --audit-level=high && go run github.com/zricethezav/gitleaks/v8@83d9cd684c87d95d656c1458ef04895a7f1cbd8e git --config .gitleaks.toml --redact --no-banner",
+    "gate": "python3 scripts/covering_parity.py check && scripts/toolchain.sh --self-test && go run github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca && npm run test:release && npm run check:reference && npm ci --dry-run --ignore-scripts --no-audit && npm audit --audit-level=high && go run github.com/zricethezav/gitleaks/v8@83d9cd684c87d95d656c1458ef04895a7f1cbd8e git --config .gitleaks.toml --redact --no-banner",
     "ci": "npm run gate && node --test --experimental-strip-types --no-warnings signer.test.ts"
   },
   "dependencies": {
