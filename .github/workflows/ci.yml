@@ -16,16 +16,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  toolchain:
-    name: Read runtime toolchains
+  gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # Run 45090500067: slowest green 9s; under 2.5 minutes, so the 5-minute floor.
+    env:
+      GATE_CLASS: edit-computable
+    # Cold proxy: tools 13s (46738906799), syntax 34s (45512548753), history 45s (45644699347),
+    # plus the full Node lane 44s (46575151759) as a proxy for the Node setup and edit checks.
+    timeout-minutes: 5 # 136s combined proxy; 5-minute floor.
     outputs:
       node_matrix: ${{ steps.matrix.outputs.node_matrix }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The history scan needs every reachable commit.
+      - name: Check out source (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
       - name: Test the shared reader
         run: scripts/toolchain.sh --self-test
       - name: Read defaults and compatibility lanes
@@ -44,79 +51,54 @@ jobs:
           print("node_matrix=" + json.dumps({"include": lanes}, separators=(",", ":")))
           PYTHON
 
-  workflow-syntax:
-    timeout-minutes: 5 # Run 45295888027: slowest green 22s; under 2.5 minutes, so the 5-minute floor.
-    name: Workflow syntax
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read runtime versions
-        id: toolchain
-        run: scripts/toolchain.sh .tool-versions >> "$GITHUB_OUTPUT"
-
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ steps.toolchain.outputs.golang }}
+          go-version: ${{ steps.versions.outputs.golang }}
           cache: false
 
       - name: Refuse Go runtime drift
         env:
-          EXPECTED_GO: ${{ steps.toolchain.outputs.golang }}
+          EXPECTED_GO: ${{ steps.versions.outputs.golang }}
         run: scripts/toolchain.sh --installed "golang=$EXPECTED_GO"
 
-      # actionlint pinned to its release commit for v1.7.12, verified first-hand
-      # against the rhysd/actionlint tags API. `go run` fetches the module by
-      # commit, content-addressed through the Go checksum database.
+      # The Go checksum database verifies both tools at their pinned release commits.
       - name: Run actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca
 
-  secret-scan:
-    timeout-minutes: 5 # Run 45295888027: slowest green 38s; under 2.5 minutes, so the 5-minute floor.
-    name: Secret scan
-    runs-on: ubuntu-24.04
-    steps:
-      # A shallow checkout omits commits that the secret scan must inspect.
-      - name: Check out source (full history)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Read runtime versions
-        id: toolchain
-        run: scripts/toolchain.sh .tool-versions >> "$GITHUB_OUTPUT"
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ steps.toolchain.outputs.golang }}
-          cache: false
-
-      - name: Refuse Go runtime drift
+          node-version: ${{ steps.versions.outputs.nodejs }}
+          package-manager-cache: false
+      - name: Refuse Node runtime drift
         env:
-          EXPECTED_GO: ${{ steps.toolchain.outputs.golang }}
-        run: scripts/toolchain.sh --installed "golang=$EXPECTED_GO"
+          EXPECTED_NODE: ${{ steps.versions.outputs.nodejs }}
+        run: scripts/toolchain.sh --installed "nodejs=$EXPECTED_NODE"
 
-      # gitleaks pinned to its release commit for v8.30.1, verified first-hand
-      # against the gitleaks/gitleaks tags API. `go run` fetches the module by
-      # commit, content-addressed through the Go checksum database. Scans the
-      # complete commit history, not just the head tree.
+      - name: Check release declarations
+        run: npm run test:release
+      - name: Check the corpus and verifier reference
+        run: npm run check:reference
+      - name: Pin npm for lockfile checks
+        run: npm install --global npm@11.19.0 --ignore-scripts
+      - name: Check manifest and lockfile agreement
+        run: npm ci --dry-run --ignore-scripts --no-audit
+      - name: Audit high-severity dependency advisories
+        run: npm audit --audit-level=high
       - name: Run gitleaks over full history
         run: go run github.com/zricethezav/gitleaks/v8@83d9cd684c87d95d656c1458ef04895a7f1cbd8e git --config .gitleaks.toml --redact --no-banner
 
   verify:
-    needs: toolchain
+    needs: gate
     name: typecheck, test, build (${{ matrix.lane }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # Run 44077968032: the slowest source lane took 39s; under 2.5 minutes, so the 5-minute floor for short jobs.
+    timeout-minutes: 5 # Run 46575151759: slowest green lane 44s, no cache; 5-minute floor.
+    # At most three concurrent proof jobs: two signer lanes and the site.
     strategy:
+      max-parallel: 2
       fail-fast: false
-      matrix: ${{ fromJSON(needs.toolchain.outputs.node_matrix) }}
+      matrix: ${{ fromJSON(needs.gate.outputs.node_matrix) }}
 
     steps:
       - name: Check out source
@@ -142,23 +124,23 @@ jobs:
       - name: Pin archive tooling
         run: npm install --global npm@11.19.0 --ignore-scripts
       - name: Install with the frozen lockfile
-        run: npm ci
-      - name: Audit high-severity dependency advisories
-        run: npm audit --audit-level=high
-      - name: Check source and the packed package
-        run: |
-          npm run typecheck
-          npm run test
-          npm run build
-          npm run check:reference
-          npm run check:package
+        run: npm ci --no-audit
+      - name: Typecheck the signer
+        run: npm run typecheck
+      - name: Run the signer tests
+        run: npm run test:signer
+      - name: Build the signer
+        run: npm run build
+      - name: Inspect and install the packed package
+        run: npm run check:package
       - name: Check the same archive against the verifier candidate
-        run: npm run check:verifier
+        run: node scripts/check-verifier.mjs
 
   site:
+    needs: gate
     name: Typecheck and build the static site
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # Run 42651100641: the former Pages build took 17s; under 2.5 minutes, so the 5-minute floor for short jobs.
+    timeout-minutes: 6 # Run 45090500067: slowest green 168s, no cache; doubled and rounded up.
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -181,7 +163,7 @@ jobs:
         run: scripts/toolchain.sh --installed "nodejs=$EXPECTED_NODE"
 
       - name: Install with the frozen lockfile
-        run: npm ci
+        run: npm ci --no-audit
       - name: Typecheck the site
         run: npm run typecheck:web
       - name: Build the site
@@ -189,9 +171,9 @@ jobs:
 
   qualified:
     if: always()
-    needs: [toolchain, workflow-syntax, secret-scan, verify, site]
+    needs: [gate, verify, site]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # Run 44190210592: slowest green 5s; under 2.5 minutes, so the 5-minute floor.
+    timeout-minutes: 5 # Run 45083037531: slowest green 6s; 5-minute floor.
     steps:
       - name: Require every qualification job to succeed
         env:

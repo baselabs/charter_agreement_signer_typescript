@@ -13,10 +13,6 @@ import {
   type ChainView, type DescriptorOptions, type KeyHandle, type SignResult,
 } from "../signer.ts";
 
-// The digest covers the exact source blob, including whitespace.
-const reference = JSON.parse(readFileSync(new URL("../reference.json", import.meta.url), "utf8"));
-export const SHARED_SOURCE: { readonly sha256: string } = reference.corpus_source;
-
 type Key = {
   algorithm: "Ed25519" | "ML-DSA-65";
   kid: string;
@@ -44,8 +40,7 @@ export type Case = {
 type Context = Partial<ChainView> & { type: "set" | "chain" | "predecessor" };
 type Table = { format_version: number; keys: Record<string, Key>; contexts: Record<string, Context>; cases: Case[] };
 
-export const fixtureBytes = readFileSync(new URL("../conformance/signer_cases.json", import.meta.url));
-export const sharedTable: Table = JSON.parse(fixtureBytes.toString("utf8"));
+export const sharedTable: Table = JSON.parse(readFileSync(new URL("../conformance/signer_cases.json", import.meta.url), "utf8"));
 
 export function replayExpectation(row: Case, limited = false): Expected {
   return limited ? row.expected_limited ?? row.expected : row.expected;

@@ -81,13 +81,19 @@ test("every workflow uses bash with pipefail and preserves failing command statu
   }
 });
 
-test("qualification requires workflow syntax and secret scanning", () => {
+test("qualification requires the edit gate before the product proofs", () => {
   const ci = readFileSync(new URL("./.github/workflows/ci.yml", import.meta.url), "utf8");
+  const gate = /^  gate:\n.*?(?=^  \w)/ms.exec(ci)?.[0];
+  assert.ok(gate, "qualification must declare the edit gate");
+  assert.match(gate, /^      GATE_CLASS: edit-computable$/m);
+  assert.match(gate, /^        run: go run github\.com\/rhysd\/actionlint\/cmd\/actionlint@/m);
+  assert.match(gate, /^        run: go run github\.com\/zricethezav\/gitleaks\/v8@/m);
   const needs = ci.match(/^  qualified:\n(?:^    [^\n]*\n)*?^    needs: \[([^\n]+)\]$/m);
   assert.ok(needs, "qualified must declare its dependencies");
-  const jobs = needs[1].split(", ");
-  assert.ok(jobs.includes("workflow-syntax"));
-  assert.ok(jobs.includes("secret-scan"));
+  assert.deepEqual(needs[1].split(", "), ["gate", "verify", "site"]);
+  for (const job of ["verify", "site"]) {
+    assert.match(ci, new RegExp(`^  ${job}:\\n    needs: gate$`, "m"));
+  }
 });
 
 test("CI reads exact runtime versions only through the pinned shared reader", () => {
@@ -150,6 +156,33 @@ test("publication is dispatch-only and leaves releases to the maintainers", () =
   assert.doesNotMatch(workflow, /^  (push|tags):/m);
   assert.doesNotMatch(workflow, /gh\s+release\s+create|actions\/create-release|softprops\/action-gh-release|ncipollo\/release-action|createRelease|POST[^\n]*\/releases/);
   assert.match(workflow, /^    timeout-minutes: 90 # no green run yet$/m);
+});
+
+test("package entry points, shipped roots, and the lockfile match the signer declaration", () => {
+  const manifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  const lock = JSON.parse(readFileSync(new URL("./package-lock.json", import.meta.url), "utf8"));
+
+  assert.equal(manifest.name, "@charter-agreement-protocol/signer");
+  assert.equal(manifest.type, "module");
+  assert.equal(manifest.main, "./dist/index.js");
+  assert.equal(manifest.types, "./dist/index.d.ts");
+  assert.deepEqual(manifest.exports, {
+    ".": { types: manifest.types, default: manifest.main },
+    "./package.json": "./package.json",
+  });
+  assert.deepEqual([...manifest.files].sort(), [
+    "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "IPR.md", "LICENSE",
+    "NOTICE", "README.md", "SECURITY.md", "conformance", "dist", "docs", "reference.json",
+  ]);
+
+  assert.equal(lock.name, manifest.name);
+  assert.equal(lock.version, manifest.version);
+  for (const field of [
+    "name", "version", "license", "engines", "dependencies", "devDependencies",
+    "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
+  ]) {
+    assert.deepEqual(lock.packages[""][field], manifest[field], `lockfile root ${field}`);
+  }
 });
 
 test("the release guard recognizes the real scoped package manifest", () => {

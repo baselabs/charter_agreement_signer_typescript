@@ -13,23 +13,15 @@ different installed version.
 
 ## Before a pull request
 
-Qualification installs with the frozen lockfile and runs these checks:
-
-```console
-npm ci
-npm run check
-npm run check:verifier
-```
-
-The maintainers' landing tool runs qualification on pinned GitHub-hosted
-runners under `kci/**`. Builds and tests for this public repository run
-there. Reference, package-consumer, and verifier-candidate checks use
-Hex, npm, and GitHub.
+Qualification starts with the edit checks in the [CI workflow](.github/workflows/ci.yml).
+`npm run gate` runs those checks. `npm run ci` runs them first and then runs the main
+signer tests with dependencies installed. The maintainers' landing tool runs
+qualification on GitHub-hosted runners under `kci/**`. Builds and tests run there.
 
 `build` emits JavaScript and declarations into `dist/`, and `prepack`
 runs the library build. `build:site` writes the browser workshop to
 `site-dist/`. The dedicated site job typechecks and builds the workshop.
-The `qualified` check requires the source and site jobs to pass.
+The `qualified` check requires the edit gate, both source lanes, and the site job to pass.
 
 ## Windows
 
@@ -67,9 +59,9 @@ complete flow.
 The [shared signer table](conformance/README.md) documents the recorded
 Elixir outcomes and how the Node and browser suites compare with them.
 `check:reference` compares the vendored table with the SHA-256 recorded in
-`reference.json`. Elixir qualification compares its canonical table byte for
-byte with this repository's table at the pinned `main` commit, so a table
-change lands here first.
+`reference.json` and compares the verifier reference with the lockfile.
+Elixir qualification compares its canonical table byte for byte with this
+repository's table at the pinned `main` commit, so a table change lands here first.
 
 `check:verifier` rebuilds the verifier archive from the commit pinned in
 `reference.json` and requires the recorded integrity. It qualifies the

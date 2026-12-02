@@ -33,16 +33,20 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types --no-warnings signer.test.ts signer.browser.test.ts signer.cases.test.ts signer.cost.test.ts release.test.mjs",
+    "test": "npm run test:release && npm run check:reference && npm run test:signer",
+    "test:release": "node --test release.test.mjs",
+    "test:signer": "node --test --experimental-strip-types --no-warnings signer.test.ts signer.browser.test.ts signer.cases.test.ts signer.cost.test.ts",
     "test:cost": "node --test --experimental-strip-types --no-warnings signer.cost.test.ts",
-    "test:cases": "node --test --experimental-strip-types --no-warnings signer.cases.test.ts",
+    "test:cases": "npm run check:reference && node --test --experimental-strip-types --no-warnings signer.cases.test.ts",
     "prepack": "npm run build",
     "typecheck:web": "tsc -p tsconfig.web.json",
     "build:site": "node web/build.mjs && esbuild web/main.ts --bundle --minify --format=iife --target=es2022 --outfile=site-dist/app.js --alias:node:crypto=./web/shim/node-crypto.ts --alias:node:fs=./web/shim/node-fs.ts --alias:node:path=./web/shim/node-path.ts --inject:./web/shim/buffer-global.ts",
     "check:reference": "node scripts/check-reference.mjs",
     "check:package": "node scripts/check-package.mjs",
-    "check": "npm run typecheck && npm run typecheck:web && npm run test && npm run build && npm run build:site && npm run check:reference && npm run check:package",
-    "check:verifier": "node scripts/check-verifier.mjs"
+    "check": "npm run typecheck && npm run typecheck:web && npm run test && npm run build && npm run build:site && npm run check:package",
+    "check:verifier": "npm run check:reference && node scripts/check-verifier.mjs",
+    "gate": "scripts/toolchain.sh --self-test && go run github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca && npm run test:release && npm run check:reference && npm ci --dry-run --ignore-scripts --no-audit && npm audit --audit-level=high && go run github.com/zricethezav/gitleaks/v8@83d9cd684c87d95d656c1458ef04895a7f1cbd8e git --config .gitleaks.toml --redact --no-banner",
+    "ci": "npm run gate && node --test --experimental-strip-types --no-warnings signer.test.ts"
   },
   "dependencies": {
     "@charter-agreement-protocol/verifier": "^3.0.0"
