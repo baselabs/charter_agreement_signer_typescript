@@ -4,10 +4,10 @@ This page explains the source and coverage of the shared signer corpus for
 contributors comparing the TypeScript and Elixir results.
 
 `signer_cases.json` matches the Elixir companion signer's canonical table.
-[`reference.json`](../reference.json) pins the source commit and SHA-256.
-TypeScript qualification compares the vendored bytes with the table at
-that commit. Elixir qualification compares its table with the pinned
-TypeScript signer source. The digest covers whitespace and JSON values.
+[`reference.json`](../reference.json) records its SHA-256, and TypeScript
+qualification checks the vendored bytes against it. Elixir qualification
+compares its table byte for byte with the pinned TypeScript signer source
+on `main`. The digest covers whitespace and JSON values.
 These seeds are public test material.
 
 Run `npm run test:cases` for all 137 Node rows. The runner executes

@@ -1,13 +1,11 @@
 {
   "package": "charter_agreement_signer",
-  "corpus_path": "priv/conformance",
   "verifier": {
     "version": "3.0.0",
     "commit": "b9f52e38fe93cba06fb1c6bf3dbc667565d91167",
     "integrity": "sha512-kYJXF10S/hxXvIfuDxUwe+y5e+MHCmboQIRDsGKXDhVe2E2KSgNyEhRWJD/YL1gUc6KGMo8JhLIttEEsZoyn8Q=="
   },
   "corpus_source": {
-    "commit": "68d2de9d60b32fc811fd1b68f27b40e76cf9c791",
     "sha256": "6f0486b14554e88e9fadbf4d191b30fc46fb6be07926ce21626f19d8e6f429df"
   }
 }

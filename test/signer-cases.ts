@@ -15,7 +15,7 @@ import {
 
 // The digest covers the exact source blob, including whitespace.
 const reference = JSON.parse(readFileSync(new URL("../reference.json", import.meta.url), "utf8"));
-export const SHARED_SOURCE: { readonly commit: string; readonly sha256: string } = reference.corpus_source;
+export const SHARED_SOURCE: { readonly sha256: string } = reference.corpus_source;
 
 type Key = {
   algorithm: "Ed25519" | "ML-DSA-65";

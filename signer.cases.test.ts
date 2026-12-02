@@ -13,7 +13,7 @@ let runRows = 0;
 let edSuccesses = 0;
 let mlSuccesses = 0;
 
-test("the shared table matches the Elixir source bytes and accounts for every row", () => {
+test("the shared table matches the recorded digest and accounts for every row", () => {
   assert.equal(createHash("sha256").update(fixtureBytes).digest("hex"), SHARED_SOURCE.sha256);
   assert.equal(sharedTable.format_version, 1);
   const ids = sharedTable.cases.map((row) => row.id);
