@@ -3,7 +3,8 @@
 Use this guide when you sign a receipt against a chain view and need to
 inspect or export the evidence returned by the CAP verifier.
 
-Retain the raw chain view used when signing. Pass it with the signed receipt
+Retain the chain view containing the accepted revision used when signing.
+Pass it with the signed receipt
 to `inspectReceipt`. Supply a tagged grant digest from your records if one
 is available. Omit the reference or pass `null` when you hold none.
 
@@ -29,3 +30,5 @@ signing key's scope evidence. `grant` compares the digests. `agreement`
 compares the receipt claims with the revision governing at `occurred_at`.
 The exported inspection contains the original signed segments and decoded
 claims. Handle it as receipt evidence.
+The decoded outcome is the issuer's signed claim. Use `decodeReceipt` from
+the verifier for claims-only reading before the signed chain is available.

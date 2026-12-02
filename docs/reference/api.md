@@ -11,8 +11,8 @@ compact JWS under the field shown below.
 
 | Function | Signed record | Success field |
 |---|---|---|
-| `signDescriptor(claims, handle, opts?)` | Genesis or successor Party Descriptor. Successors require `opts.predecessor`. | `descriptor` |
-| `signReceipt(claims, handle, context, opts?)` | Receipt against a chain view or bare legacy revision text. | `receipt` |
+| `signDescriptor(claims, handle, opts?)` | Genesis or successor Party Descriptor. Successors require `opts.predecessor`. Revision 9 requires `opts.possessionHandles`. | `descriptor` |
+| `signReceipt(claims, handle, chain, opts?)` | Receipt naming a revision accepted in the held chain view. | `receipt` |
 | `signAcceptance(claims, handle, chain, opts?)` | Acceptance using the context the verifier derives from the chain. | `acceptance` |
 | `signPartyReplacement(claims, handle, chain, opts?)` | Departing party's marked acceptance of a declared replacement. | `acceptance` |
 | `signTermination(claims, handle, chain, opts?)` | Termination using the context the verifier derives from the chain. | `termination` |
@@ -23,9 +23,10 @@ compact JWS under the field shown below.
 |---|---|
 | `KeySnapshot` | One public key identity, `{ kid: string; publicKey: string }`. |
 | `KeyHandle` | The two [key callbacks](#key-handles). |
+| `SigningRequest`, `SigningPurpose` | The verifier's request and closed set of purposes, re-exported for custody providers. |
 | `ChainView` | The [four arrays](#chain-views) of artifact text. |
 | `SigningOptions` | [Options](#options) shared across all signing functions. |
-| `DescriptorOptions` | `SigningOptions` with optional `predecessor` facts for `signDescriptor`. |
+| `DescriptorOptions` | `SigningOptions` with `predecessor` and `possessionHandles` for `signDescriptor`. |
 | `SignError` | The [error variants](#errors). |
 | `SignResult<T>` | `{ ok: true; result: T }` or `{ ok: false } & SignError`. |
 
@@ -34,17 +35,29 @@ compact JWS under the field shown below.
 | Callback | Return value |
 |---|---|
 | `keyIdentity(handle)` | A `KeySnapshot` or a promise for it. Return the key ID and raw base64url public key together from one atomic snapshot. |
-| `sign(message, handle)` | A `Uint8Array` or a promise for it. Sign the exact message bytes with the held key. A Buffer or a `Uint8Array` from another realm also works. |
+| `sign(request, handle)` | A `Uint8Array` or a promise for it. Sign the exact `request.transcript` bytes with the held key. A Buffer or a `Uint8Array` from another realm also works. |
 
-Each callback receives the original handle. The signer uses the snapshot's
-`kid` in preparation. If you provide `opts.keyIdentity`, preparation
-checks that identity before either callback runs. An explicit `null`
-returns `invalid_input` with `invalid_type`.
+Each callback receives the original handle. `SigningRequest` carries
+`purpose`, `kind`, `protocol_revision`, `kid`, `alg`, and `transcript`.
+`kind` identifies the signed artifact. A `party_replacement` request has
+kind `acceptance`. A descriptor's two purposes both have kind
+`party_descriptor`.
 
-With descriptor membership evidence, an unauthorized declared identity
-returns `signing_key_mismatch`. After successful preparation, the signer
-takes one snapshot and compares it with the declared identity. A mismatch
-returns the same refusal before signing.
+| `SigningPurpose` | Transcript |
+|---|---|
+| `descriptor_continuity` | Descriptor JWS input, including the possession proofs when required. |
+| `descriptor_possession` | Proof of a declared active key's possession. |
+| `acceptance` | Acceptance JWS input. |
+| `party_replacement` | Departing party's marked acceptance JWS input. |
+| `termination` | Termination JWS input. |
+| `receipt` | Receipt JWS input. |
+
+The signer matches each snapshot against the identity used for that
+signature. When provided, `opts.keyIdentity` supplies the expected
+continuity or artifact key. An explicit `null` returns `invalid_input` with
+`invalid_type`. A mismatch returns `signing_key_mismatch`. For descriptors
+that require proofs, the signer prepares the continuity transcript after
+assembling the proofs.
 
 ## Chain views
 
@@ -53,24 +66,21 @@ A `ChainView` contains four string arrays: `revisions`, `acceptances`,
 arrays. For acceptances and terminations, the verifier derives the claimed
 revision and the holder's descriptor history from the verified chain.
 
-For a receipt against bare legacy revision text, the verifier checks the
-receipt claims against that revision. The revision supplies no signing key,
-so the custody guard checks the snapshot key and receipt verification lists
-`signature` in `not_verified`. For otherwise valid inputs, a bare
-revision-8 charter produces `signing_refused`.
-
-A chain-backed receipt checks the issuing party's descriptor keys in the
-holder's view.
+A receipt checks the issuing party's descriptor keys in the held view. A
+bare revision, an absent revision, or a proposed revision returns
+`signing_refused`. The verifier reports governance at `occurred_at` as
+evidence.
 
 ## Options
 
 | Option | Value |
 |---|---|
-| `algorithm` | `Ed25519` or `ML-DSA-65`. Omit it or pass `undefined` or `null` for Ed25519. An unsupported value returns `invalid_input` with `algorithm_unsupported` before either key callback. |
+| `algorithm` | `Ed25519`, `ML-DSA-65`, or `ML-DSA-87`. Omit it or pass `undefined` or `null` for Ed25519. An unsupported value returns `invalid_input` with `algorithm_unsupported` before either key callback. |
 | `limits` | The verifier's `Partial<Limits>`. |
 | `profile` | The verifier's `Profile`, with `algorithms` and/or `revisions: { min, max }`. Omitting an axis admits the full supported range for it. |
 | `keyIdentity` | A caller-declared `KeySnapshot` for preflight. Omit it to use the handle's snapshot during preparation. |
 | `predecessor` | The verifier's `DescriptorPredecessor` with signed `lineage`, for `signDescriptor` only. See [descriptor rotation](../how-to/rotate-descriptor-keys.md). |
+| `possessionHandles` | An object with one own entry for every active `key_id` and a `KeyHandle` as each value. Required for revision-9 descriptors. Omit `possession_proofs` from the claims. |
 
 Pass an options object with known own keys, or omit it. An invalid root
 shape, an unknown own key, or a throwing getter returns `invalid_input`
@@ -87,19 +97,20 @@ limit values return `invalid_limits`.
 
 Sparse algorithm lists return `invalid_profile`. The signer returns that
 code without reading entries if the list is longer than the algorithm
-registry. Profiles limited to EdDSA, to ML-DSA-44 and ML-DSA-87, or to
+registry. Profiles limited to EdDSA, to ML-DSA-44, or to
 revision 1 exclude every artifact the signer emits. Exclusions return
 `algorithm_outside_profile` or `revision_outside_profile`.
 
 ### Algorithms and wire revisions
 
-Legacy artifacts, including receipts, use Ed25519 at protocol revision 2
-or ML-DSA-65 at revision 3. At protocol revision 8, party descriptors,
-acceptances, including the marked acceptance from `signPartyReplacement`,
-and termination notices can use either algorithm.
+Legacy artifacts use Ed25519 at protocol revision 2 or an eligible ML-DSA
+algorithm at revision 3. Revision-8 artifacts can use the eligible
+algorithms. Revision 9 applies to descriptors and requires an eligible
+algorithm in every key declaration, including retired declarations.
+The verifier's full profile can still verify historical algorithms.
 
-Select ML-DSA-65 with `{ algorithm: "ML-DSA-65" }`. The handle signs the
-message using pure ML-DSA and an empty context per RFC 9964.
+Select the outer signature algorithm with `opts.algorithm`. The handle signs
+ML-DSA transcripts using pure ML-DSA and an empty context per RFC 9964.
 
 ### Profile scope
 
@@ -107,7 +118,8 @@ For acceptance and termination, the caller's profile covers the claimed
 revision, the signing party's descriptor history, and the new artifact.
 The verifier checks the rest of the set under the full default profile.
 For receipts, the profile covers the new artifact and the retained set.
-For descriptors, it covers the new artifact and predecessor history.
+For descriptors, it covers the new artifact, its possession requests, and
+the predecessor history.
 
 ### Input retention and limits
 
@@ -122,7 +134,8 @@ bounds. Values beyond those bounds return `invalid_input` with
 preparation, including the final compact size with signature bytes.
 Raised limits also apply to assembly and the custody guard.
 
-The signer captures defined chain, predecessor, and option members at entry.
+The signer captures defined chain, predecessor, option, and possession
+handle entries at entry.
 Retained artifact lists use fresh arrays. Context list copies stop at the
 item limit and defer that error until the verifier checks context.
 Predecessor lineage uses the verifier's absolute item ceiling. The verifier
@@ -138,7 +151,7 @@ The latter has the two codes listed below.
 | Error | Meaning |
 |---|---|
 | `invalid_input` with `code` | Claims, context, limits, profile, or options fail an input check. |
-| `invalid_key_handle` | The snapshot callback fails, the snapshot is malformed, or the verifier returns `signing_key_invalid`. |
+| `invalid_key_handle` | A possession handle is missing or extra, the snapshot callback fails, the snapshot is malformed, or the verifier returns `signing_key_invalid`. |
 | `refused` with `signing_refused` | The claims contradict the holder's verified view (R1 through R3), or the key is outside the [descriptor scope](../topics/signer-scopes.md). |
 | `refused` with `signing_key_mismatch` | The kid, public key bytes, or algorithm fails to match the holder's descriptor key, or the snapshot differs from the declared identity. |
 | `algorithm_unsupported_on_substrate` | The runtime lacks crypto to verify the selected algorithm or a context artifact. |

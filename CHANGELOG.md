@@ -6,6 +6,21 @@ This changelog lists notable releases for developers using
 
 ## [Unreleased]
 
+### Added
+
+- Sign revision-9 descriptors with a possession proof from every declared
+  active key. The continuity signature covers the complete proof set.
+- Emit ML-DSA-87 artifacts where the selected protocol revision admits them.
+
+### Changed
+
+- Require verifier 3.0.0. The custody callback receives a `SigningRequest`
+  with the purpose, artifact kind, revision, key ID, algorithm, and exact
+  transcript.
+- Require a chain view for receipt signing. The signer refuses receipts
+  that name an absent or unaccepted revision. Governance at the issuer's
+  occurrence time remains a verification fact.
+
 ## [1.1.0] - 2026-11-28
 
 ### Changed

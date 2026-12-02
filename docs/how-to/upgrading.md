@@ -4,6 +4,28 @@ Use this guide when moving an existing integration to the current signer
 and verifier contracts. Check the [compatibility table](../reference/compatibility.md)
 before updating your dependencies and lockfile.
 
+## Upgrading to 2.0
+
+1. Deploy verifier 3.0-capable consumers before emitting revision-9
+   descriptors. Install signer `^2.0.0` and update your lockfile. Update any
+   direct verifier dependency to `^3.0.0` and follow the
+   [verifier migration guide](https://github.com/baselabs/charter_agreement_protocol_typescript/blob/b9f52e38fe93cba06fb1c6bf3dbc667565d91167/docs/how-to/upgrading.md#upgrading-to-30).
+2. Change each custody provider to `sign(request, handle)`. Sign
+   `request.transcript` and return the raw signature bytes. Route provider
+   policy by `request.purpose` and `request.alg`. An exhaustive purpose
+   switch needs all six values in the [API reference](../reference/api.md#key-handles).
+3. Pass all four retained artifact arrays to `signReceipt`, including the
+   acceptances for the named revision. Handle `signing_refused` when the
+   revision is absent or still proposed. Use `decodeReceipt` on the verifier
+   when reading claims without the chain.
+4. For a revision-9 descriptor, pass claims without `possession_proofs` and
+   set `opts.possessionHandles` to the handles keyed by active key ID. Keep
+   passing the continuity handle as the second argument. Providers need to
+   support the possession purpose as well as continuity where the same key
+   serves both. Check explicit algorithm and revision profiles and use only
+   issuance-eligible algorithms in the key declarations. Follow the
+   [rotation guide](rotate-descriptor-keys.md) for commitments and recovery.
+
 ## Pass a raw chain view
 
 Replace the old issuing view with the raw `ChainView` as the third

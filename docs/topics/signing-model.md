@@ -11,13 +11,15 @@ signer capability report.
 
 The signer copies claims and retains context and options before awaiting
 custody. The verifier's `retainSigningContext` preserves `prepareSigning`'s
-check order for framing, claims, keys, scope, and context. Preparation
-finishes before the signing callback runs.
+check order for framing, claims, keys, scope, and context. The signer invokes
+custody with a purpose and the verifier's exact transcript. A descriptor
+that requires possession proofs collects those signatures before preparing
+its continuity transcript.
 
 The signer verifies the returned signature against the snapshot public key.
 The verifier's `finishSigning` then assembles and verifies the compact under
 the retained context and settings. Errors use the [API error contract](../reference/api.md#errors)
-and omit key material, message bytes, claim contents, and callback exceptions.
+and omit key material, transcript bytes, claim contents, and callback exceptions.
 
 ## The sibling verifier
 

@@ -57,8 +57,9 @@ See [contribution terms](IPR.md).
   contract before changing behavior.
 
 The Node tests use real crypto for Ed25519 and ML-DSA-65 genesis and successor
-descriptors. They count signing calls to check pre-sign refusals and cover
-key mismatches, predecessor checks, malformed contexts, profiles, final
+descriptors and for ML-DSA-87 possession proofs. They count signing calls
+to check pre-sign refusals and cover key mismatches, predecessor checks,
+malformed contexts, profiles, final
 compact limits, receipt claims, entry copies, and unknown algorithms.
 The browser tests build the workshop bundle with its shims and run its
 complete flow.
@@ -66,8 +67,8 @@ complete flow.
 The [shared signer table](conformance/README.md) documents the recorded
 Elixir outcomes and how the Node and browser suites compare with them.
 `check:reference` fetches the Elixir source commit pinned in `reference.json`,
-compares the table's Git blob byte for byte, and checks that the published
-Elixir archive's reference rows remain in the table.
+and compares the vendored table byte for byte with both the Git blob and the
+published Elixir archive.
 
 `check:verifier` rebuilds the verifier archive from the commit pinned in
 `reference.json` and requires the recorded integrity. It qualifies the
@@ -76,13 +77,21 @@ same signer archive with that candidate and the registry baseline.
 To check a downloaded copy of the candidate, use
 `npm run check:verifier -- --archive /absolute/path/package.tgz`.
 The archive must match the recorded integrity. The script installs it in
-a temporary copy of the signer and leaves the repository lock intact.
+a temporary checkout of the signer commit and leaves the repository lock
+intact.
 
 ## Protocol dependency changes
 
 Move the verifier requirement and lockfile together. Read its changelog,
 test against the published package, and document changes to input rules
 or error codes. Keep signing fixtures canonical.
+
+Read the npm archive URL and integrity with
+`npm view @charter-agreement-protocol/verifier@3.0.0 dist`. Compare the
+downloaded archive's SHA-512 with `dist.integrity` and use npm provenance
+to identify the verifier source commit in `reference.json`. The verifier
+archive supplies the protocol conformance corpus. The signer ships the
+separate Elixir signer table. See [shared signer cases](conformance/README.md).
 
 ## Docs
 
