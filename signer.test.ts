@@ -1387,7 +1387,7 @@ test("descriptor recovery uses fresh overlap proofs and honors preceding commitm
     },
   };
   for (const committed of [false, true]) {
-    const root = committed ? await signDescriptor({ ...original, next_key_commitment: promise.value }, issuer.handle) :
+    const root: Awaited<ReturnType<typeof signDescriptor>> = committed ? await signDescriptor({ ...original, next_key_commitment: promise.value }, issuer.handle) :
       await signDescriptor({ ...original, protocol_revision: 9 }, overlap, {
         possessionHandles: { issuer: overlap, lost: lost.handle },
       });
