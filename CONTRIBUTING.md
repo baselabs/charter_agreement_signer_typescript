@@ -11,6 +11,9 @@ Use npm with a Node version from the [compatibility page](docs/reference/compati
 exact versions for its Linux lanes from `.tool-versions` and refuses a
 different installed version.
 
+`npm run gate` and `npm run ci` require `python3` (Python 3.11 or newer)
+with PyYAML installed.
+
 ## Before a pull request
 
 Qualification starts with the edit checks in the [CI workflow](.github/workflows/ci.yml).
